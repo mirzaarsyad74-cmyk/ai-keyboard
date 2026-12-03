@@ -9,18 +9,40 @@ import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 
+@Serializable
 enum class KeyboardScriptLayout {
     QWERTY,
     AZERTY,
     QWERTZ,
     ARABIC,
     RUSSIAN
+}
+
+@Serializable
+data class CustomLanguageSpec(
+    val code: String,
+    val displayName: String,
+    val nativeName: String = displayName,
+    val flag: String = "🌐",
+    val layout: KeyboardScriptLayout = KeyboardScriptLayout.QWERTY
+) {
+    fun toLanguageSpec(): KeyboardLanguageSpec = KeyboardLanguageSpec(
+        code = code,
+        displayName = displayName,
+        nativeName = nativeName.ifBlank { displayName },
+        flag = flag.ifBlank { "🌐" },
+        layout = layout,
+        frequencyListUrl = null,
+        starterWords = emptyList(),
+        isCustom = true
+    )
 }
 
 data class KeyboardLanguageSpec(
@@ -30,7 +52,8 @@ data class KeyboardLanguageSpec(
     val flag: String,
     val layout: KeyboardScriptLayout,
     val frequencyListUrl: String?,
-    val starterWords: List<String>
+    val starterWords: List<String>,
+    val isCustom: Boolean = false
 )
 
 object KeyboardLanguageCatalog {
@@ -193,7 +216,7 @@ object KeyboardLanguageCatalog {
             nativeName = "Tagalog",
             flag = "🇵🇭",
             layout = KeyboardScriptLayout.QWERTY,
-            frequencyListUrl = "$FREQ_BASE/tl/tl_50k.txt",
+            frequencyListUrl = "$FREQ_BASE/tl/tl_full.txt",
             starterWords = listOf(
                 "kumusta", "salamat", "po", "opo", "hindi", "oo", "magandang", "umaga", "hapon",
                 "gabi", "ako", "ikaw", "tayo", "kami", "bukas", "ngayon", "mamaya", "bahay", "trabaho"
@@ -236,12 +259,23 @@ object KeyboardLanguageCatalog {
             )
         ),
         KeyboardLanguageSpec(
+            code = "zh_tw",
+            displayName = "Chinese (Traditional)",
+            nativeName = "繁體中文",
+            flag = "🇹🇼",
+            layout = KeyboardScriptLayout.QWERTY,
+            frequencyListUrl = "$FREQ_BASE/zh_tw/zh_tw_50k.txt",
+            starterWords = listOf(
+                "你好", "謝謝", "不客氣", "對不起", "沒關係", "好的", "可以", "今天", "明天"
+            )
+        ),
+        KeyboardLanguageSpec(
             code = "ja",
             displayName = "Japanese",
             nativeName = "日本語",
             flag = "🇯🇵",
             layout = KeyboardScriptLayout.QWERTY,
-            frequencyListUrl = "$FREQ_BASE/ja/ja_50k.txt",
+            frequencyListUrl = "$FREQ_BASE/ja/ja_full.txt",
             starterWords = listOf(
                 "こんにちは", "おはよう", "こんばんは", "ありがとう", "すみません", "はい", "いいえ",
                 "大丈夫", "今日", "明日", "今", "よろしく", "お願いします"
@@ -265,16 +299,247 @@ object KeyboardLanguageCatalog {
             nativeName = "हिन्दी",
             flag = "🇮🇳",
             layout = KeyboardScriptLayout.QWERTY,
-            frequencyListUrl = "$FREQ_BASE/hi/hi_50k.txt",
+            frequencyListUrl = "$FREQ_BASE/hi/hi_full.txt",
             starterWords = listOf(
                 "नमस्ते", "धन्यवाद", "कृपया", "हाँ", "नहीं", "ठीक", "हूँ", "कैसे", "हैं",
                 "आज", "कल", "अभी"
             )
+        ),
+        KeyboardLanguageSpec(
+            code = "sk",
+            displayName = "Slovak",
+            nativeName = "Slovenčina",
+            flag = "🇸🇰",
+            layout = KeyboardScriptLayout.QWERTZ,
+            frequencyListUrl = "$FREQ_BASE/sk/sk_50k.txt",
+            starterWords = listOf(
+                "ahoj", "dobrý", "deň", "ďakujem", "prosím", "áno", "nie", "ako", "máš", "dobre",
+                "dnes", "zajtra", "teraz", "práca", "domov", "prepáč"
+            )
+        ),
+        KeyboardLanguageSpec(
+            code = "cs",
+            displayName = "Czech",
+            nativeName = "Čeština",
+            flag = "🇨🇿",
+            layout = KeyboardScriptLayout.QWERTZ,
+            frequencyListUrl = "$FREQ_BASE/cs/cs_50k.txt",
+            starterWords = listOf(
+                "ahoj", "dobrý", "den", "děkuji", "prosím", "ano", "ne", "jak", "máš", "dobře",
+                "dnes", "zítra", "teď", "práce", "domů"
+            )
+        ),
+        KeyboardLanguageSpec(
+            code = "pl",
+            displayName = "Polish",
+            nativeName = "Polski",
+            flag = "🇵🇱",
+            layout = KeyboardScriptLayout.QWERTY,
+            frequencyListUrl = "$FREQ_BASE/pl/pl_50k.txt",
+            starterWords = listOf(
+                "cześć", "dzień", "dobry", "dziękuję", "proszę", "tak", "nie", "jak", "się",
+                "masz", "dobrze", "dzisiaj", "jutro", "teraz", "praca", "dom"
+            )
+        ),
+        KeyboardLanguageSpec(
+            code = "uk",
+            displayName = "Ukrainian",
+            nativeName = "Українська",
+            flag = "🇺🇦",
+            layout = KeyboardScriptLayout.RUSSIAN,
+            frequencyListUrl = "$FREQ_BASE/uk/uk_50k.txt",
+            starterWords = listOf(
+                "привіт", "дякую", "будь", "ласка", "так", "ні", "добре", "сьогодні", "завтра", "зараз"
+            )
+        ),
+        KeyboardLanguageSpec(
+            code = "th",
+            displayName = "Thai",
+            nativeName = "ไทย",
+            flag = "🇹🇭",
+            layout = KeyboardScriptLayout.QWERTY,
+            frequencyListUrl = "$FREQ_BASE/th/th_50k.txt",
+            starterWords = listOf(
+                "สวัสดี", "ขอบคุณ", "ครับ", "ค่ะ", "ใช่", "ไม่", "วันนี้", "พรุ่งนี้"
+            )
+        ),
+        KeyboardLanguageSpec(
+            code = "bn",
+            displayName = "Bengali",
+            nativeName = "বাংলা",
+            flag = "🇧🇩",
+            layout = KeyboardScriptLayout.QWERTY,
+            frequencyListUrl = "$FREQ_BASE/bn/bn_50k.txt",
+            starterWords = listOf("হ্যালো", "ধন্যবাদ", "হ্যাঁ", "না", "ভালো", "আজ", "কাল")
+        ),
+        KeyboardLanguageSpec(
+            code = "ta",
+            displayName = "Tamil",
+            nativeName = "தமிழ்",
+            flag = "🇮🇳",
+            layout = KeyboardScriptLayout.QWERTY,
+            frequencyListUrl = "$FREQ_BASE/ta/ta_50k.txt",
+            starterWords = listOf("வணக்கம்", "நன்றி", "ஆம்", "இல்லை", "இன்று", "நாளை")
+        ),
+        KeyboardLanguageSpec(
+            code = "ur",
+            displayName = "Urdu",
+            nativeName = "اردو",
+            flag = "🇵🇰",
+            layout = KeyboardScriptLayout.ARABIC,
+            frequencyListUrl = "$FREQ_BASE/ur/ur_50k.txt",
+            starterWords = listOf("سلام", "شکریہ", "ہاں", "نہیں", "آج", "کل", "اچھا")
+        ),
+        KeyboardLanguageSpec(
+            code = "fa",
+            displayName = "Persian",
+            nativeName = "فارسی",
+            flag = "🇮🇷",
+            layout = KeyboardScriptLayout.ARABIC,
+            frequencyListUrl = "$FREQ_BASE/fa/fa_50k.txt",
+            starterWords = listOf("سلام", "ممنون", "بله", "نه", "خوب", "امروز", "فردا")
+        ),
+        KeyboardLanguageSpec(
+            code = "sv",
+            displayName = "Swedish",
+            nativeName = "Svenska",
+            flag = "🇸🇪",
+            layout = KeyboardScriptLayout.QWERTY,
+            frequencyListUrl = "$FREQ_BASE/sv/sv_50k.txt",
+            starterWords = listOf("hej", "tack", "ja", "nej", "bra", "idag", "imorgon", "nu")
+        ),
+        KeyboardLanguageSpec(
+            code = "da",
+            displayName = "Danish",
+            nativeName = "Dansk",
+            flag = "🇩🇰",
+            layout = KeyboardScriptLayout.QWERTY,
+            frequencyListUrl = "$FREQ_BASE/da/da_50k.txt",
+            starterWords = listOf("hej", "tak", "ja", "nej", "godt", "i dag", "i morgen")
+        ),
+        KeyboardLanguageSpec(
+            code = "no",
+            displayName = "Norwegian",
+            nativeName = "Norsk",
+            flag = "🇳🇴",
+            layout = KeyboardScriptLayout.QWERTY,
+            frequencyListUrl = "$FREQ_BASE/no/no_50k.txt",
+            starterWords = listOf("hei", "takk", "ja", "nei", "bra", "i dag", "i morgen")
+        ),
+        KeyboardLanguageSpec(
+            code = "fi",
+            displayName = "Finnish",
+            nativeName = "Suomi",
+            flag = "🇫🇮",
+            layout = KeyboardScriptLayout.QWERTY,
+            frequencyListUrl = "$FREQ_BASE/fi/fi_50k.txt",
+            starterWords = listOf("hei", "kiitos", "kyllä", "ei", "hyvä", "tänään", "huomenna")
+        ),
+        KeyboardLanguageSpec(
+            code = "ro",
+            displayName = "Romanian",
+            nativeName = "Română",
+            flag = "🇷🇴",
+            layout = KeyboardScriptLayout.QWERTY,
+            frequencyListUrl = "$FREQ_BASE/ro/ro_50k.txt",
+            starterWords = listOf("salut", "mulțumesc", "da", "nu", "bine", "astăzi", "mâine")
+        ),
+        KeyboardLanguageSpec(
+            code = "hu",
+            displayName = "Hungarian",
+            nativeName = "Magyar",
+            flag = "🇭🇺",
+            layout = KeyboardScriptLayout.QWERTZ,
+            frequencyListUrl = "$FREQ_BASE/hu/hu_50k.txt",
+            starterWords = listOf("szia", "köszönöm", "igen", "nem", "jó", "ma", "holnap")
+        ),
+        KeyboardLanguageSpec(
+            code = "el",
+            displayName = "Greek",
+            nativeName = "Ελληνικά",
+            flag = "🇬🇷",
+            layout = KeyboardScriptLayout.QWERTY,
+            frequencyListUrl = "$FREQ_BASE/el/el_50k.txt",
+            starterWords = listOf("γεια", "ευχαριστώ", "ναι", "όχι", "καλά", "σήμερα", "αύριο")
+        ),
+        KeyboardLanguageSpec(
+            code = "he",
+            displayName = "Hebrew",
+            nativeName = "עברית",
+            flag = "🇮🇱",
+            layout = KeyboardScriptLayout.QWERTY,
+            frequencyListUrl = "$FREQ_BASE/he/he_50k.txt",
+            starterWords = listOf("שלום", "תודה", "כן", "לא", "טוב", "היום", "מחר")
+        ),
+        KeyboardLanguageSpec(
+            code = "hr",
+            displayName = "Croatian",
+            nativeName = "Hrvatski",
+            flag = "🇭🇷",
+            layout = KeyboardScriptLayout.QWERTZ,
+            frequencyListUrl = "$FREQ_BASE/hr/hr_50k.txt",
+            starterWords = listOf("bok", "hvala", "da", "ne", "dobro", "danas", "sutra")
+        ),
+        KeyboardLanguageSpec(
+            code = "sr",
+            displayName = "Serbian",
+            nativeName = "Српски",
+            flag = "🇷🇸",
+            layout = KeyboardScriptLayout.QWERTZ,
+            frequencyListUrl = "$FREQ_BASE/sr/sr_50k.txt",
+            starterWords = listOf("zdravo", "hvala", "da", "ne", "dobro", "danas", "sutra")
+        ),
+        KeyboardLanguageSpec(
+            code = "bg",
+            displayName = "Bulgarian",
+            nativeName = "Български",
+            flag = "🇧🇬",
+            layout = KeyboardScriptLayout.RUSSIAN,
+            frequencyListUrl = "$FREQ_BASE/bg/bg_50k.txt",
+            starterWords = listOf("здравей", "благодаря", "да", "не", "добре", "днес", "утре")
+        ),
+        KeyboardLanguageSpec(
+            code = "ca",
+            displayName = "Catalan",
+            nativeName = "Català",
+            flag = "🇪🇸",
+            layout = KeyboardScriptLayout.QWERTY,
+            frequencyListUrl = "$FREQ_BASE/ca/ca_50k.txt",
+            starterWords = listOf("hola", "gràcies", "si", "no", "bé", "avui", "demà")
+        ),
+        KeyboardLanguageSpec(
+            code = "af",
+            displayName = "Afrikaans",
+            nativeName = "Afrikaans",
+            flag = "🇿🇦",
+            layout = KeyboardScriptLayout.QWERTY,
+            frequencyListUrl = "$FREQ_BASE/af/af_50k.txt",
+            starterWords = listOf("hallo", "dankie", "ja", "nee", "goed", "vandag", "môre")
         )
     )
 
-    fun find(code: String): KeyboardLanguageSpec =
-        languages.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: languages.first()
+    fun allLanguages(customLanguages: List<CustomLanguageSpec> = emptyList()): List<KeyboardLanguageSpec> {
+        if (customLanguages.isEmpty()) return languages
+        val builtInCodes = languages.mapTo(HashSet()) { it.code.lowercase(Locale.ROOT) }
+        val extras = customLanguages
+            .filter { it.code.isNotBlank() && it.code.lowercase(Locale.ROOT) !in builtInCodes }
+            .distinctBy { it.code.lowercase(Locale.ROOT) }
+            .map { it.toLanguageSpec() }
+        return languages + extras
+    }
+
+    fun findOrNull(
+        code: String,
+        customLanguages: List<CustomLanguageSpec> = emptyList()
+    ): KeyboardLanguageSpec? {
+        return languages.firstOrNull { it.code.equals(code, ignoreCase = true) }
+            ?: customLanguages.firstOrNull { it.code.equals(code, ignoreCase = true) }?.toLanguageSpec()
+    }
+
+    fun find(
+        code: String,
+        customLanguages: List<CustomLanguageSpec> = emptyList()
+    ): KeyboardLanguageSpec = findOrNull(code, customLanguages) ?: languages.first()
 }
 
 /**
@@ -284,7 +549,17 @@ object KeyboardLanguageCatalog {
 class DictionaryManager(private val context: Context) {
 
     private val engines = ConcurrentHashMap<String, SuggestionEngine>()
+    private val customSpecs = ConcurrentHashMap<String, CustomLanguageSpec>()
     private val dictDir = File(context.filesDir, "dicts").apply { mkdirs() }
+
+    fun setCustomLanguages(custom: List<CustomLanguageSpec>) {
+        customSpecs.clear()
+        custom.forEach { spec ->
+            if (spec.code.isNotBlank()) {
+                customSpecs[spec.code.lowercase(Locale.ROOT)] = spec
+            }
+        }
+    }
 
     private val httpClient by lazy {
         HttpClient(OkHttp) {
@@ -318,10 +593,41 @@ class DictionaryManager(private val context: Context) {
 
     suspend fun downloadLanguagePack(languageCode: String): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
-            val spec = KeyboardLanguageCatalog.find(languageCode)
+            val customList = customSpecs.values.toList()
+            val normalizedCode = languageCode.trim().lowercase(Locale.ROOT)
+            val spec = KeyboardLanguageCatalog.findOrNull(normalizedCode, customList)
+                ?: KeyboardLanguageSpec(
+                    code = normalizedCode,
+                    displayName = normalizedCode.uppercase(Locale.ROOT),
+                    nativeName = normalizedCode,
+                    flag = "🌐",
+                    layout = KeyboardScriptLayout.QWERTY,
+                    frequencyListUrl = null,
+                    starterWords = emptyList(),
+                    isCustom = true
+                )
             if (spec.code == "en") return@runCatching 100_000
-            val url = spec.frequencyListUrl ?: error("No downloadable pack for ${spec.displayName}")
-            val response = httpClient.get(url)
+            val candidateUrls = buildList {
+                spec.frequencyListUrl?.let { url ->
+                    add(url)
+                    if (url.endsWith("_50k.txt")) add(url.removeSuffix("_50k.txt") + "_full.txt")
+                } ?: run {
+                    val base = "https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/${spec.code}/${spec.code}"
+                    add("${base}_50k.txt")
+                    add("${base}_full.txt")
+                }
+            }
+            var response = httpClient.get(candidateUrls.first())
+            if (response.status.value !in 200..299 && candidateUrls.size > 1) {
+                for (fallbackUrl in candidateUrls.drop(1)) {
+                    val retry = httpClient.get(fallbackUrl)
+                    if (retry.status.value in 200..299) {
+                        response = retry
+                        break
+                    }
+                    response = retry
+                }
+            }
             if (response.status.value !in 200..299) {
                 error("Failed to download ${spec.displayName} dictionary (HTTP ${response.status.value})")
             }
@@ -336,7 +642,10 @@ class DictionaryManager(private val context: Context) {
             val tmp = File(dictDir, "${spec.code}.dict.tmp")
             tmp.writeText(lines.joinToString("\n"), Charsets.UTF_8)
             if (target.exists()) target.delete()
-            tmp.renameTo(target)
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
 
             engines.remove(spec.code)
             getEngine(spec.code)
@@ -347,7 +656,8 @@ class DictionaryManager(private val context: Context) {
     suspend fun updateAllDownloadedPacks(): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             var updated = 0
-            for (spec in KeyboardLanguageCatalog.languages) {
+            val allSpecs = KeyboardLanguageCatalog.allLanguages(customSpecs.values.toList())
+            for (spec in allSpecs) {
                 if (spec.code != "en" && isPackDownloaded(spec.code)) {
                     if (downloadLanguagePack(spec.code).isSuccess) {
                         updated++
@@ -370,12 +680,24 @@ class DictionaryManager(private val context: Context) {
                 }
                 SuggestionEngine(words, model, Locale.ENGLISH)
             } else {
-                val spec = KeyboardLanguageCatalog.find(code)
+                val customList = customSpecs.values.toList()
+                val spec = KeyboardLanguageCatalog.findOrNull(code, customList)
+                    ?: KeyboardLanguageSpec(
+                        code = code,
+                        displayName = code.uppercase(Locale.ROOT),
+                        nativeName = code,
+                        flag = "🌐",
+                        layout = KeyboardScriptLayout.QWERTY,
+                        frequencyListUrl = null,
+                        starterWords = emptyList(),
+                        isCustom = true
+                    )
+                val locale = Locale.forLanguageTag(spec.code.replace('_', '-'))
                 val file = File(dictDir, "${spec.code}.dict")
                 val scores = HashMap<String, Int>()
                 val words = ArrayList<String>()
                 spec.starterWords.forEachIndexed { idx, w ->
-                    val norm = w.lowercase(Locale.forLanguageTag(spec.code))
+                    val norm = w.lowercase(locale)
                     words.add(norm)
                     scores[norm] = (200 - idx).coerceAtLeast(100)
                 }
@@ -388,13 +710,13 @@ class DictionaryManager(private val context: Context) {
                             if (word.isEmpty()) continue
                             words.add(word)
                             val freqScore = (220 - (rank / 250)).coerceIn(70, 220)
-                            scores.putIfAbsent(word.lowercase(Locale.forLanguageTag(spec.code)), freqScore)
+                            scores.putIfAbsent(word.lowercase(locale), freqScore)
                             rank++
                         }
                     }
                 }
                 val model = LanguageModel(scores, emptyMap(), emptyMap())
-                SuggestionEngine(words, model, Locale.forLanguageTag(spec.code))
+                SuggestionEngine(words, model, locale)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed loading dictionary for $code", e)

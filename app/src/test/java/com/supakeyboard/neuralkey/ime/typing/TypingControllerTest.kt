@@ -109,6 +109,28 @@ class TypingControllerTest {
         assertTrue("supakey" in localEngine.nextWordSuggestions("hello"))
     }
 
+    @Test fun mixedTwoLanguagesPreserveBothEnglishAndMalayWords() {
+        val enEngine = SuggestionEngine(listOf("hello", "the", "tea", "want", "eat"))
+        val msEngine = SuggestionEngine(
+            listOf("saya", "nak", "makan", "teh", "selamat"),
+            locale = java.util.Locale.forLanguageTag("ms")
+        )
+        val mixedController = TypingController(
+            engine = { enEngine },
+            secondaryEngine = { msEngine }
+        )
+
+        val editor = Editor("saya nak teh")
+        mixedController.type(editor, " ", true)
+        // "teh" is valid Malay (tea) so EN+MS mixed mode must NOT auto-correct it to English "the"
+        assertEquals("saya nak teh ", editor.text)
+
+        // Real English typo still auto-corrects
+        val typoEditor = Editor("recieve")
+        mixedController.type(typoEditor, " ", true)
+        assertEquals("receive ", typoEditor.text)
+    }
+
     private class Editor(var text: String) : TypingEditor {
         var cursor = text.length
         var selectionStart: Int? = null

@@ -3,16 +3,16 @@ package com.supakeyboard.neuralkey.ime.keyboard
 object KeyboardLayouts {
 
     val numberRow: List<KeyDefinition> = listOf(
-        KeyDefinition("1"),
-        KeyDefinition("2"),
-        KeyDefinition("3"),
-        KeyDefinition("4"),
-        KeyDefinition("5"),
-        KeyDefinition("6"),
-        KeyDefinition("7"),
-        KeyDefinition("8"),
-        KeyDefinition("9"),
-        KeyDefinition("0")
+        KeyDefinition("1", longPressChars = listOf("¹", "½", "⅓", "¼", "⅛")),
+        KeyDefinition("2", longPressChars = listOf("²", "⅔", "⅖")),
+        KeyDefinition("3", longPressChars = listOf("³", "¾", "⅜")),
+        KeyDefinition("4", longPressChars = listOf("⁴", "⅘")),
+        KeyDefinition("5", longPressChars = listOf("⁵", "⅝")),
+        KeyDefinition("6", longPressChars = listOf("⁶", "⅚")),
+        KeyDefinition("7", longPressChars = listOf("⁷", "⅞")),
+        KeyDefinition("8", longPressChars = listOf("⁸")),
+        KeyDefinition("9", longPressChars = listOf("⁹")),
+        KeyDefinition("0", longPressChars = listOf("⁰", "ⁿ", "∅"))
     )
 
     val qwertyRows: List<List<KeyDefinition>> = listOf(
@@ -55,7 +55,7 @@ object KeyboardLayouts {
         listOf(
             KeyDefinition("?123", type = KeyType.SYMBOLS_TOGGLE, weight = 1.3f, isFunctional = true),
             KeyDefinition("😊", type = KeyType.EMOJI, weight = 0.9f, isFunctional = true),
-            KeyDefinition("🌐", type = KeyType.SWITCH_IME, weight = 0.9f, isFunctional = true),
+            KeyDefinition(",", type = KeyType.COMMA, weight = 0.9f),
             KeyDefinition("space", type = KeyType.SPACE, weight = 4.2f),
             KeyDefinition(".", type = KeyType.PERIOD, weight = 0.9f, longPressChars = listOf(",", "?", "!", "'", "\"", ":", ";", "@", "/")),
             KeyDefinition("↵", type = KeyType.ENTER, weight = 1.8f, isFunctional = true)
@@ -63,18 +63,7 @@ object KeyboardLayouts {
     )
 
     val symbolsRowsPage1: List<List<KeyDefinition>> = listOf(
-        listOf(
-            KeyDefinition("1"),
-            KeyDefinition("2"),
-            KeyDefinition("3"),
-            KeyDefinition("4"),
-            KeyDefinition("5"),
-            KeyDefinition("6"),
-            KeyDefinition("7"),
-            KeyDefinition("8"),
-            KeyDefinition("9"),
-            KeyDefinition("0")
-        ),
+        numberRow,
         listOf(
             KeyDefinition("", type = KeyType.SPACER, weight = 0.5f),
             KeyDefinition("@"),
@@ -243,9 +232,9 @@ object KeyboardLayouts {
         listOf(
             KeyDefinition("?123", type = KeyType.SYMBOLS_TOGGLE, weight = 1.3f, isFunctional = true),
             KeyDefinition("😊", type = KeyType.EMOJI, weight = 0.9f, isFunctional = true),
-            KeyDefinition("🌐", type = KeyType.SWITCH_IME, weight = 0.9f, isFunctional = true),
+            KeyDefinition("،", type = KeyType.CHARACTER, weight = 0.9f),
             KeyDefinition("space", type = KeyType.SPACE, weight = 4.2f),
-            KeyDefinition("،", type = KeyType.CHARACTER, weight = 0.9f, longPressChars = listOf(".", "؟", "!")),
+            KeyDefinition(".", type = KeyType.PERIOD, weight = 0.9f, longPressChars = listOf("،", "؟", "!")),
             KeyDefinition("↵", type = KeyType.ENTER, weight = 1.8f, isFunctional = true)
         )
     )

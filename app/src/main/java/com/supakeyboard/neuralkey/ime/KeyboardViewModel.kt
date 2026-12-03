@@ -262,8 +262,19 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
                 }
             }
             viewModelScope.launch {
+                prefs.secondaryLanguageCode.collect { sec ->
+                    _uiState.update { it.copy(secondaryLanguageCode = sec) }
+                }
+            }
+            viewModelScope.launch {
                 prefs.enabledLanguageCodes.collect { codes ->
                     _uiState.update { it.copy(enabledLanguageCodes = codes) }
+                }
+            }
+            viewModelScope.launch {
+                prefs.customLanguages.collect { custom ->
+                    app?.dictionaryManager?.setCustomLanguages(custom)
+                    _uiState.update { it.copy(customLanguages = custom) }
                 }
             }
             viewModelScope.launch {
@@ -640,13 +651,60 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun selectLanguage(code: String) {
-        _uiState.update { it.copy(activeLanguageCode = code, mode = KeyboardMode.TypingMode()) }
-        preferences?.let { p -> viewModelScope.launch { p.setActiveLanguageCode(code) } }
+        val normalized = code.trim().lowercase(java.util.Locale.ROOT)
+        _uiState.update { state ->
+            state.copy(
+                activeLanguageCode = normalized,
+                secondaryLanguageCode = if (state.secondaryLanguageCode == normalized) null else state.secondaryLanguageCode,
+                mode = KeyboardMode.TypingMode()
+            )
+        }
+        preferences?.let { p -> viewModelScope.launch { p.setActiveLanguageCode(normalized) } }
+    }
+
+    fun enableAndSelectLanguage(code: String) {
+        val normalized = code.trim().lowercase(java.util.Locale.ROOT)
+        if (normalized.isEmpty()) return
+        _uiState.update {
+            it.copy(
+                enabledLanguageCodes = it.enabledLanguageCodes + normalized + "en",
+                activeLanguageCode = normalized,
+                secondaryLanguageCode = if (it.secondaryLanguageCode == normalized) null else it.secondaryLanguageCode,
+                mode = KeyboardMode.TypingMode()
+            )
+        }
+        preferences?.let { p ->
+            viewModelScope.launch {
+                p.enableLanguage(normalized)
+                p.setActiveLanguageCode(normalized)
+            }
+        }
+    }
+
+    fun toggleMixedLanguage(code: String) {
+        val normalized = code.trim().lowercase(java.util.Locale.ROOT)
+        if (normalized.isEmpty()) return
+        val current = _uiState.value
+        if (normalized == current.activeLanguageCode) return
+        val nextSecondary = if (current.secondaryLanguageCode == normalized) null else normalized
+        _uiState.update {
+            it.copy(
+                enabledLanguageCodes = if (nextSecondary != null) it.enabledLanguageCodes + nextSecondary + "en" else it.enabledLanguageCodes,
+                secondaryLanguageCode = nextSecondary,
+                mode = KeyboardMode.TypingMode()
+            )
+        }
+        preferences?.let { p ->
+            viewModelScope.launch {
+                p.setSecondaryLanguageCode(nextSecondary)
+            }
+        }
     }
 
     fun cycleEnabledLanguage(): String? {
         val state = _uiState.value
-        val ordered = com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog.languages
+        val ordered = com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog
+            .allLanguages(state.customLanguages)
             .map { it.code }
             .filter { it in state.enabledLanguageCodes }
         if (ordered.size <= 1) return null

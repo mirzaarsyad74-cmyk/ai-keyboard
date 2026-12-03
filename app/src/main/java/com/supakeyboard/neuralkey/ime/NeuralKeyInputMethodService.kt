@@ -57,16 +57,39 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
     }
     val uiState: StateFlow<KeyboardUiState> get() = viewModel.uiState
 
-    private val typing = TypingController { activeSuggestionEngine() }
+    private val typing = TypingController(
+        engine = { activeSuggestionEngine() },
+        secondaryEngine = { secondarySuggestionEngine() }
+    )
 
-    private fun activeSuggestionEngine(): com.supakeyboard.neuralkey.ime.typing.SuggestionEngine? {
+    private fun engineForLanguage(code: String): com.supakeyboard.neuralkey.ime.typing.SuggestionEngine? {
         val app = application as NeuralKeyApplication
-        val code = viewModel.uiState.value.activeLanguageCode
-        return if (code == "en") {
+        return if (code.equals("en", ignoreCase = true)) {
             app.suggestionEngine ?: app.dictionaryManager.getEngine("en")
         } else {
-            app.dictionaryManager.getEngine(code) ?: app.suggestionEngine
+            app.dictionaryManager.getEngine(code)
         }
+    }
+
+    private fun activeSuggestionEngine(): com.supakeyboard.neuralkey.ime.typing.SuggestionEngine? {
+        val code = viewModel.uiState.value.activeLanguageCode
+        return engineForLanguage(code) ?: engineForLanguage("en")
+    }
+
+    private fun secondarySuggestionEngine(): com.supakeyboard.neuralkey.ime.typing.SuggestionEngine? {
+        val state = viewModel.uiState.value
+        val explicitSecondary = state.secondaryLanguageCode
+            ?.takeIf { it.isNotBlank() && !it.equals(state.activeLanguageCode, ignoreCase = true) }
+        if (explicitSecondary != null) {
+            return engineForLanguage(explicitSecondary)
+        }
+        if (!state.bilingualSuggestionsEnabled) return null
+        val fallbackCode = if (!state.activeLanguageCode.equals("en", ignoreCase = true)) {
+            "en"
+        } else {
+            state.enabledLanguageCodes.firstOrNull { !it.equals("en", ignoreCase = true) }
+        } ?: return null
+        return engineForLanguage(fallbackCode)
     }
     private var suggestionJob: Job? = null
     private var inputActive = false
@@ -574,6 +597,17 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
                 }
                 startActivity(settingsIntent)
             }
+            is KeyboardIntent.OpenLanguageSettings -> {
+                val settingsIntent = android.content.Intent(
+                    this,
+                    com.supakeyboard.neuralkey.ui.settings.SettingsActivity::class.java
+                ).apply {
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra(com.supakeyboard.neuralkey.ui.settings.SettingsActivity.EXTRA_OPEN_TAB, 1)
+                    putExtra(com.supakeyboard.neuralkey.ui.settings.SettingsActivity.EXTRA_FOCUS_LANGUAGES, true)
+                }
+                startActivity(settingsIntent)
+            }
             is KeyboardIntent.OpenQuickSettings -> viewModel.openQuickSettings()
             is KeyboardIntent.CloseQuickSettings -> viewModel.closeQuickSettings()
             is KeyboardIntent.OpenQuickThemePicker -> viewModel.openQuickThemePicker()
@@ -670,15 +704,39 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
             is KeyboardIntent.CloseLanguagePicker -> viewModel.closeLanguagePicker()
             is KeyboardIntent.SelectLanguage -> {
                 viewModel.selectLanguage(intent.code)
-                val spec = com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog.find(intent.code)
+                val spec = com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog
+                    .find(intent.code, viewModel.uiState.value.customLanguages)
                 toast("${spec.flag} ${spec.nativeName}")
+                updateDraftAfterEdit()
+            }
+            is KeyboardIntent.EnableLanguage -> {
+                viewModel.enableAndSelectLanguage(intent.code)
+                val spec = com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog
+                    .find(intent.code, viewModel.uiState.value.customLanguages)
+                toast("Added ${spec.flag} ${spec.nativeName}")
+                updateDraftAfterEdit()
+            }
+            is KeyboardIntent.ToggleMixedLanguage -> {
+                viewModel.toggleMixedLanguage(intent.code)
+                val state = viewModel.uiState.value
+                val primary = com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog
+                    .find(state.activeLanguageCode, state.customLanguages)
+                val secCode = state.secondaryLanguageCode
+                if (secCode != null) {
+                    val secondary = com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog
+                        .find(secCode, state.customLanguages)
+                    toast("Mixed: ${primary.displayName} + ${secondary.displayName}")
+                } else {
+                    toast("${primary.flag} ${primary.nativeName}")
+                }
                 updateDraftAfterEdit()
             }
             is KeyboardIntent.SwitchToNextIme -> {
                 typing.reset()
                 val nextLang = viewModel.cycleEnabledLanguage()
                 if (nextLang != null) {
-                    val spec = com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog.find(nextLang)
+                    val spec = com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog
+                        .find(nextLang, viewModel.uiState.value.customLanguages)
                     toast("${spec.flag} ${spec.nativeName}")
                     updateDraftAfterEdit()
                 } else if (!switchToNextInputMethod(false)) {
@@ -858,13 +916,8 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
 
         val word = typing.currentWord(editor)
         val prevWord = typing.previousWord(editor)
-        val app = application as NeuralKeyApplication
         val engine = activeSuggestionEngine()
-        val secondaryEngine = if (state.bilingualSuggestionsEnabled && state.activeLanguageCode != "en") {
-            app.suggestionEngine ?: app.dictionaryManager.getEngine("en")
-        } else {
-            null
-        }
+        val secondaryEngine = secondarySuggestionEngine()
         if (word == null) {
             val beforeCursor = editor.beforeCursor(3)
             val atSentenceStart = beforeCursor.isEmpty() || beforeCursor.trimEnd().let { trimmed ->
@@ -874,7 +927,16 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
                 viewModel.updateSuggestions(engine.sentenceStartSuggestions())
             } else if (state.nextWordPredictionEnabled && prevWord != null && editor.beforeCursor(1) == " " && engine != null) {
                 suggestionJob = lifecycleScope.launch {
-                    val nextWords = withContext(Dispatchers.Default) { engine.nextWordSuggestions(prevWord) }
+                    val nextWords = withContext(Dispatchers.Default) {
+                        val secMatchesPrev = secondaryEngine?.containsWord(prevWord) == true && !engine.containsWord(prevWord)
+                        val primaryNext = engine.nextWordSuggestions(prevWord)
+                        val secondaryNext = secondaryEngine?.nextWordSuggestions(prevWord).orEmpty()
+                        if (secMatchesPrev) {
+                            (secondaryNext + primaryNext).distinct().take(3)
+                        } else {
+                            (primaryNext.take(2) + secondaryNext.take(2) + primaryNext.drop(2)).distinct().take(3)
+                        }
+                    }
                     val latest = viewModel.uiState.value
                     if (inputActive && latest.suggestionsEnabled && currentInputConnection === ic &&
                         typing.currentWord(ConnectionEditor(ic)) == null
@@ -890,12 +952,26 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
         // Typing a word means the user moved on: retire the "paste image" chip so suggestions return.
         state.pendingImage?.let { viewModel.dismissPendingImage(it.id) }
         viewModel.updateSuggestions(listOf(word))
-        if (engine == null) return
+        if (engine == null && secondaryEngine == null) return
         suggestionJob = lifecycleScope.launch {
             val words = withContext(Dispatchers.Default) {
-                val primary = engine.suggestions(word, prevWord)
-                val extra = secondaryEngine?.suggestions(word, prevWord).orEmpty()
-                (primary + extra).distinct().take(3)
+                val primaryList = engine?.suggestions(word, prevWord).orEmpty()
+                val secondaryList = secondaryEngine?.suggestions(word, prevWord).orEmpty()
+                if (secondaryList.isEmpty()) {
+                    primaryList
+                } else {
+                    val pRest = primaryList.filterNot { it.equals(word, ignoreCase = false) }
+                    val sRest = secondaryList.filterNot { it.equals(word, ignoreCase = false) }
+                    val interleaved = buildList {
+                        add(word)
+                        val maxLen = maxOf(pRest.size, sRest.size)
+                        for (i in 0 until maxLen) {
+                            pRest.getOrNull(i)?.let { add(it) }
+                            sRest.getOrNull(i)?.let { add(it) }
+                        }
+                    }
+                    interleaved.distinct().take(3)
+                }
             }
             val latest = viewModel.uiState.value
             if (inputActive && latest.suggestionsEnabled && currentInputConnection === ic &&

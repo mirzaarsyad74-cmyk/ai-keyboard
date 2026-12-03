@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.BorderOuter
@@ -576,8 +577,15 @@ fun QuickLanguagePanel(
     modifier: Modifier = Modifier
 ) {
     val onAccent = if (theme.accentPrimary.luminance() > 0.45f) Color(0xFF101318) else Color.White
-    val enabledSpecs = com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog.languages
-        .filter { it.code in uiState.enabledLanguageCodes || it.code == "en" }
+    val allSpecs = com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog
+        .allLanguages(uiState.customLanguages)
+    val enabledSpecs = allSpecs.filter { it.code in uiState.enabledLanguageCodes || it.code == "en" }
+    val availableSpecs = allSpecs.filter { it.code != "en" && it.code !in uiState.enabledLanguageCodes }
+    val activeSpec = com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog
+        .find(uiState.activeLanguageCode, uiState.customLanguages)
+    val mixedSpec = uiState.secondaryLanguageCode
+        ?.takeIf { it.isNotBlank() && !it.equals(uiState.activeLanguageCode, ignoreCase = true) }
+        ?.let { com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog.findOrNull(it, uiState.customLanguages) }
 
     Column(
         modifier = modifier
@@ -614,7 +622,7 @@ fun QuickLanguagePanel(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
                     .background(theme.accentPrimary)
-                    .clickable { onIntent(KeyboardIntent.OpenSettingsApp) }
+                    .clickable { onIntent(KeyboardIntent.OpenLanguageSettings) }
                     .padding(horizontal = 9.dp, vertical = 5.dp)
             ) {
                 Text("Add / Download", color = onAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -624,20 +632,56 @@ fun QuickLanguagePanel(
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .testTag("quick_language_list"),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(vertical = 2.dp)
         ) {
-            items(enabledSpecs, key = { it.code }) { spec ->
+            if (mixedSpec != null) {
+                item(key = "active_mix_banner") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(theme.accentPrimary.copy(alpha = 0.16f))
+                            .border(1.dp, theme.accentPrimary.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Mixed: ${activeSpec.flag} ${activeSpec.displayName} + ${mixedSpec.flag} ${mixedSpec.displayName}",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = theme.accentPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "Single",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = theme.accentPrimary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onIntent(KeyboardIntent.ToggleMixedLanguage(mixedSpec.code)) }
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+            items(enabledSpecs, key = { "enabled_${it.code}" }) { spec ->
                 val selected = uiState.activeLanguageCode.equals(spec.code, ignoreCase = true)
+                val isMixed = mixedSpec?.code.equals(spec.code, ignoreCase = true)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(theme.keyBgColor)
                         .border(
-                            width = if (selected) 1.5.dp else 0.75.dp,
-                            color = if (selected) theme.accentPrimary else theme.keyBorderColor,
+                            width = if (selected || isMixed) 1.5.dp else 0.75.dp,
+                            color = if (selected || isMixed) theme.accentPrimary else theme.keyBorderColor,
                             shape = RoundedCornerShape(12.dp)
                         )
                         .clickable { onIntent(KeyboardIntent.SelectLanguage(spec.code)) }
@@ -650,6 +694,25 @@ fun QuickLanguagePanel(
                         Text(spec.nativeName, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = theme.keyTextColor)
                         Text(spec.displayName, fontSize = 11.sp, color = theme.keySecondaryTextColor)
                     }
+                    if (!selected) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (isMixed) theme.accentPrimary
+                                    else theme.accentPrimary.copy(alpha = 0.14f)
+                                )
+                                .clickable { onIntent(KeyboardIntent.ToggleMixedLanguage(spec.code)) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = if (isMixed) "Mixed ✓" else "+ Mix",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isMixed) onAccent else theme.accentPrimary
+                            )
+                        }
+                    }
                     if (selected) {
                         Box(
                             modifier = Modifier
@@ -659,6 +722,58 @@ fun QuickLanguagePanel(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.Rounded.Check, contentDescription = "Active", tint = onAccent, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+            }
+
+            if (availableSpecs.isNotEmpty()) {
+                item(key = "add_language_header") {
+                    Text(
+                        text = "ADD A LANGUAGE",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = theme.keySecondaryTextColor,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                    )
+                }
+                items(availableSpecs, key = { "avail_${it.code}" }) { spec ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(theme.keyBgColor.copy(alpha = 0.72f))
+                            .border(0.75.dp, theme.keyBorderColor, RoundedCornerShape(12.dp))
+                            .clickable { onIntent(KeyboardIntent.EnableLanguage(spec.code)) }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(spec.flag, fontSize = 19.sp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(spec.displayName, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = theme.keyTextColor)
+                            Text(spec.nativeName, fontSize = 11.sp, color = theme.keySecondaryTextColor)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(theme.accentPrimary.copy(alpha = 0.16f))
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Add ${spec.displayName}",
+                                tint = theme.accentPrimary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Add",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = theme.accentPrimary
+                            )
                         }
                     }
                 }

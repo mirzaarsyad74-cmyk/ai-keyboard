@@ -89,7 +89,7 @@ fun RowScope.KeyView(
     onGlideFinish: (() -> Unit)? = null,
     onGlideCancel: (() -> Unit)? = null,
     onKeyPopupStateChanged: ((KeyPopupState?) -> Unit)? = null,
-    onLongPressDragOffsetChanged: ((Float) -> Unit)? = null,
+    onLongPressDragOffsetChanged: ((Float, Float) -> Unit)? = null,
     selectedLongPressIndex: Int = 0,
     isAiConfigured: Boolean = false,
     showKeyBorders: Boolean = true,
@@ -260,6 +260,15 @@ fun RowScope.KeyView(
                                 )
                             }
                         }
+                    } else if (key.type == KeyType.SPACE) {
+                        longPressJob = scope.launch {
+                            delay(460L)
+                            if (isActive && !tracking && !wasDragged) {
+                                wasDragged = true
+                                hapticManager.performCursorTick(view, latestHaptics)
+                                latestIntent(KeyboardIntent.OpenLanguagePicker)
+                            }
+                        }
                     }
 
                     try {
@@ -288,7 +297,12 @@ fun RowScope.KeyView(
                             }
                             val position = change.position
                             if (longPressTriggered) {
-                                latestLongPressDrag?.invoke(position.x - downPosition.x)
+                                val dx = position.x - downPosition.x
+                                if (abs(dx) <= tapSlop) {
+                                    latestLongPressDrag?.invoke(0f, keyRootPosition.x + downPosition.x)
+                                } else {
+                                    latestLongPressDrag?.invoke(dx, keyRootPosition.x + position.x)
+                                }
                                 change.consume()
                             } else if (key.type == KeyType.BACKSPACE) {
                                 // Gboard-style swipe left on Backspace to delete whole words smoothly
@@ -308,6 +322,7 @@ fun RowScope.KeyView(
                                 accumulatedDragX += change.positionChange().x
                                 if (abs(accumulatedDragX) >= dragStepThresholdPx) {
                                     wasDragged = true
+                                    longPressJob?.cancel()
                                     val steps = (accumulatedDragX / dragStepThresholdPx).toInt()
                                     accumulatedDragX -= steps * dragStepThresholdPx
                                     latestIntent(KeyboardIntent.MoveCursor(steps))

@@ -10,6 +10,7 @@ import com.supakeyboard.neuralkey.data.preferences.KeyboardHeightPreset
 import com.supakeyboard.neuralkey.ime.clipboard.ClipboardItem
 import com.supakeyboard.neuralkey.ime.media.GifStickerItem
 import com.supakeyboard.neuralkey.ime.media.MediaTabCategory
+import com.supakeyboard.neuralkey.ime.typing.CustomLanguageSpec
 import com.supakeyboard.neuralkey.ime.typing.FancyFontStyle
 import com.supakeyboard.neuralkey.ime.voice.VoiceAudioEngine
 import com.supakeyboard.neuralkey.ime.voice.VoiceModelOption
@@ -335,6 +336,9 @@ sealed interface KeyboardIntent {
     object OpenLanguagePicker : KeyboardIntent
     object CloseLanguagePicker : KeyboardIntent
     data class SelectLanguage(val code: String) : KeyboardIntent
+    data class EnableLanguage(val code: String) : KeyboardIntent
+    data class ToggleMixedLanguage(val code: String) : KeyboardIntent
+    object OpenLanguageSettings : KeyboardIntent
 }
 
 /**
@@ -387,7 +391,9 @@ data class KeyboardUiState(
     val doubleSpacePeriodEnabled: Boolean = true,
     val activeFontStyle: FancyFontStyle = FancyFontStyle.NORMAL,
     val activeLanguageCode: String = "en",
+    val secondaryLanguageCode: String? = null,
     val enabledLanguageCodes: Set<String> = setOf("en"),
+    val customLanguages: List<CustomLanguageSpec> = emptyList(),
     val bilingualSuggestionsEnabled: Boolean = true,
     val soundEnabled: Boolean = false,
     val aiProvider: AiProvider = AiProvider.GEMINI_DIRECT,

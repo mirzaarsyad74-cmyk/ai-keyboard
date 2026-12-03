@@ -12,8 +12,12 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.supakeyboard.neuralkey.data.network.GeminiApiClient
 import com.supakeyboard.neuralkey.ime.mvi.OneHandedMode
+import com.supakeyboard.neuralkey.ime.typing.CustomLanguageSpec
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.util.Locale
 
 enum class AiProvider {
     GEMINI_DIRECT,
@@ -69,9 +73,19 @@ class KeyboardPreferences(private val context: Context) {
     val forceSplitKeyboard: Flow<Boolean> = dataStore.data.map { it[KEY_FORCE_SPLIT] ?: false }
     val doubleSpacePeriodEnabled: Flow<Boolean> = dataStore.data.map { it[KEY_DOUBLE_SPACE_PERIOD] ?: true }
     val activeLanguageCode: Flow<String> = dataStore.data.map { it[KEY_ACTIVE_LANGUAGE] ?: "en" }
+    val secondaryLanguageCode: Flow<String?> = dataStore.data.map { prefs ->
+        val sec = prefs[KEY_SECONDARY_LANGUAGE]?.trim()?.lowercase(Locale.ROOT)
+        val primary = prefs[KEY_ACTIVE_LANGUAGE]?.trim()?.lowercase(Locale.ROOT) ?: "en"
+        sec?.takeIf { it.isNotEmpty() && it != primary }
+    }
     val enabledLanguageCodes: Flow<Set<String>> = dataStore.data.map { prefs ->
         val raw = prefs[KEY_ENABLED_LANGUAGES] ?: setOf("en")
-        if (raw.isEmpty()) setOf("en") else raw
+        if (raw.isEmpty()) setOf("en") else raw + "en"
+    }
+    val customLanguages: Flow<List<CustomLanguageSpec>> = dataStore.data.map { prefs ->
+        val raw = prefs[KEY_CUSTOM_LANGUAGES].orEmpty()
+        if (raw.isBlank()) emptyList()
+        else runCatching { customLangJson.decodeFromString<List<CustomLanguageSpec>>(raw) }.getOrDefault(emptyList())
     }
     val bilingualSuggestionsEnabled: Flow<Boolean> = dataStore.data.map { it[KEY_BILINGUAL_SUGGESTIONS] ?: true }
 
@@ -154,17 +168,118 @@ class KeyboardPreferences(private val context: Context) {
     }
     suspend fun setForceSplitKeyboard(enabled: Boolean) { dataStore.edit { it[KEY_FORCE_SPLIT] = enabled } }
     suspend fun setDoubleSpacePeriodEnabled(enabled: Boolean) { dataStore.edit { it[KEY_DOUBLE_SPACE_PERIOD] = enabled } }
-    suspend fun setActiveLanguageCode(code: String) { dataStore.edit { it[KEY_ACTIVE_LANGUAGE] = code } }
-    suspend fun setEnabledLanguageCodes(codes: Set<String>) {
-        val safe = if (codes.isEmpty()) setOf("en") else codes + "en"
-        dataStore.edit { it[KEY_ENABLED_LANGUAGES] = safe }
+    suspend fun setActiveLanguageCode(code: String) {
+        val normalized = code.trim().lowercase(Locale.ROOT).ifBlank { "en" }
+        dataStore.edit { prefs ->
+            prefs[KEY_ACTIVE_LANGUAGE] = normalized
+            val currentEnabled = prefs[KEY_ENABLED_LANGUAGES] ?: setOf("en")
+            prefs[KEY_ENABLED_LANGUAGES] = currentEnabled + normalized + "en"
+            if (prefs[KEY_SECONDARY_LANGUAGE] == normalized) {
+                prefs.remove(KEY_SECONDARY_LANGUAGE)
+            }
+        }
     }
-    suspend fun toggleEnabledLanguage(code: String) {
-        if (code == "en") return // English always stays available as base
+    suspend fun setSecondaryLanguageCode(code: String?) {
+        val normalized = code?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+        dataStore.edit { prefs ->
+            val primary = prefs[KEY_ACTIVE_LANGUAGE]?.trim()?.lowercase(Locale.ROOT) ?: "en"
+            if (normalized == null || normalized == primary) {
+                prefs.remove(KEY_SECONDARY_LANGUAGE)
+            } else {
+                prefs[KEY_SECONDARY_LANGUAGE] = normalized
+                val currentEnabled = prefs[KEY_ENABLED_LANGUAGES] ?: setOf("en")
+                prefs[KEY_ENABLED_LANGUAGES] = currentEnabled + normalized + "en"
+            }
+        }
+    }
+    suspend fun setMixedLanguages(primaryCode: String, secondaryCode: String?) {
+        val primary = primaryCode.trim().lowercase(Locale.ROOT).ifBlank { "en" }
+        val secondary = secondaryCode?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() && it != primary }
+        dataStore.edit { prefs ->
+            prefs[KEY_ACTIVE_LANGUAGE] = primary
+            val currentEnabled = prefs[KEY_ENABLED_LANGUAGES] ?: setOf("en")
+            val nextEnabled = if (secondary != null) currentEnabled + primary + secondary + "en" else currentEnabled + primary + "en"
+            prefs[KEY_ENABLED_LANGUAGES] = nextEnabled
+            if (secondary != null) {
+                prefs[KEY_SECONDARY_LANGUAGE] = secondary
+            } else {
+                prefs.remove(KEY_SECONDARY_LANGUAGE)
+            }
+        }
+    }
+    suspend fun setEnabledLanguageCodes(codes: Set<String>) {
+        val safe = codes.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.toSet() + "en"
+        dataStore.edit { prefs ->
+            prefs[KEY_ENABLED_LANGUAGES] = safe
+            val active = prefs[KEY_ACTIVE_LANGUAGE] ?: "en"
+            if (active !in safe) prefs[KEY_ACTIVE_LANGUAGE] = "en"
+            val sec = prefs[KEY_SECONDARY_LANGUAGE]
+            if (sec != null && (sec !in safe || sec == prefs[KEY_ACTIVE_LANGUAGE])) {
+                prefs.remove(KEY_SECONDARY_LANGUAGE)
+            }
+        }
+    }
+    suspend fun enableLanguage(code: String) {
+        val normalized = code.trim().lowercase(Locale.ROOT)
+        if (normalized.isEmpty()) return
         dataStore.edit { prefs ->
             val current = prefs[KEY_ENABLED_LANGUAGES] ?: setOf("en")
-            val next = if (code in current) current - code else current + code
-            prefs[KEY_ENABLED_LANGUAGES] = next + "en"
+            prefs[KEY_ENABLED_LANGUAGES] = current + normalized + "en"
+        }
+    }
+    suspend fun toggleEnabledLanguage(code: String) {
+        val normalized = code.trim().lowercase(Locale.ROOT)
+        if (normalized.isEmpty() || normalized == "en") return // English always stays available as base
+        dataStore.edit { prefs ->
+            val current = prefs[KEY_ENABLED_LANGUAGES] ?: setOf("en")
+            val removing = normalized in current
+            val next = (if (removing) current - normalized else current + normalized) + "en"
+            prefs[KEY_ENABLED_LANGUAGES] = next
+            if (removing && prefs[KEY_ACTIVE_LANGUAGE] == normalized) {
+                prefs[KEY_ACTIVE_LANGUAGE] = "en"
+            }
+            if (removing && prefs[KEY_SECONDARY_LANGUAGE] == normalized) {
+                prefs.remove(KEY_SECONDARY_LANGUAGE)
+            }
+        }
+    }
+    suspend fun addCustomLanguage(spec: CustomLanguageSpec) {
+        val normalizedCode = spec.code.trim().lowercase(Locale.ROOT).replace(Regex("[^a-z0-9_-]"), "")
+        val cleanName = spec.displayName.trim()
+        if (normalizedCode.isEmpty() || cleanName.isEmpty() || normalizedCode == "en") return
+        val sanitized = spec.copy(
+            code = normalizedCode,
+            displayName = cleanName,
+            nativeName = spec.nativeName.trim().ifBlank { cleanName },
+            flag = spec.flag.trim().ifBlank { "🌐" }
+        )
+        dataStore.edit { prefs ->
+            val existing = prefs[KEY_CUSTOM_LANGUAGES].orEmpty().let { raw ->
+                if (raw.isBlank()) emptyList()
+                else runCatching { customLangJson.decodeFromString<List<CustomLanguageSpec>>(raw) }.getOrDefault(emptyList())
+            }.filterNot { it.code.equals(normalizedCode, ignoreCase = true) }
+            prefs[KEY_CUSTOM_LANGUAGES] = customLangJson.encodeToString(existing + sanitized)
+            val currentEnabled = prefs[KEY_ENABLED_LANGUAGES] ?: setOf("en")
+            prefs[KEY_ENABLED_LANGUAGES] = currentEnabled + normalizedCode + "en"
+        }
+    }
+    suspend fun removeCustomLanguage(code: String) {
+        val normalized = code.trim().lowercase(Locale.ROOT)
+        if (normalized.isEmpty() || normalized == "en") return
+        dataStore.edit { prefs ->
+            val existing = prefs[KEY_CUSTOM_LANGUAGES].orEmpty().let { raw ->
+                if (raw.isBlank()) emptyList()
+                else runCatching { customLangJson.decodeFromString<List<CustomLanguageSpec>>(raw) }.getOrDefault(emptyList())
+            }.filterNot { it.code.equals(normalized, ignoreCase = true) }
+            prefs[KEY_CUSTOM_LANGUAGES] = customLangJson.encodeToString(existing)
+            val currentEnabled = prefs[KEY_ENABLED_LANGUAGES] ?: setOf("en")
+            prefs[KEY_ENABLED_LANGUAGES] = (currentEnabled - normalized) + "en"
+            if (prefs[KEY_ACTIVE_LANGUAGE] == normalized) {
+                prefs[KEY_ACTIVE_LANGUAGE] = "en"
+            }
+            if (prefs[KEY_SECONDARY_LANGUAGE] == normalized) {
+                prefs.remove(KEY_SECONDARY_LANGUAGE)
+            }
         }
     }
     suspend fun setBilingualSuggestionsEnabled(enabled: Boolean) { dataStore.edit { it[KEY_BILINGUAL_SUGGESTIONS] = enabled } }
@@ -278,8 +393,12 @@ class KeyboardPreferences(private val context: Context) {
         private val KEY_FORCE_SPLIT = booleanPreferencesKey("force_split_keyboard")
         private val KEY_DOUBLE_SPACE_PERIOD = booleanPreferencesKey("double_space_period_enabled")
         private val KEY_ACTIVE_LANGUAGE = stringPreferencesKey("active_language_code")
+        private val KEY_SECONDARY_LANGUAGE = stringPreferencesKey("secondary_language_code")
         private val KEY_ENABLED_LANGUAGES = stringSetPreferencesKey("enabled_language_codes")
+        private val KEY_CUSTOM_LANGUAGES = stringPreferencesKey("custom_languages_json")
         private val KEY_BILINGUAL_SUGGESTIONS = booleanPreferencesKey("bilingual_suggestions_enabled")
+
+        private val customLangJson = Json { ignoreUnknownKeys = true }
 
         const val DEFAULT_ACTIVE_MODEL = "google/gemini-2.5-flash"
         const val DEFAULT_VOICE_MODEL_ID = "elevenlabs/scribe-v2"

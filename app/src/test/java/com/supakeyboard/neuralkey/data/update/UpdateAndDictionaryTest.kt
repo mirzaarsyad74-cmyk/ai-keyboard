@@ -2,10 +2,16 @@ package com.supakeyboard.neuralkey.data.update
 
 import androidx.test.core.app.ApplicationProvider
 import com.supakeyboard.neuralkey.NeuralKeyApplication
+import com.supakeyboard.neuralkey.ime.typing.CustomLanguageSpec
 import com.supakeyboard.neuralkey.ime.typing.DictionaryManager
 import com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog
+import com.supakeyboard.neuralkey.ime.typing.KeyboardScriptLayout
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,6 +74,37 @@ class UpdateAndDictionaryTest {
         val arEngine = manager.getEngine("ar")
         assertNotNull(arEngine)
         assertTrue(arEngine!!.suggestions("م").isNotEmpty())
+    }
+
+    @Test
+    fun catalogFixesFullUrlsAndSupportsCustomAndMixedLanguages() = runBlocking {
+        assertTrue(KeyboardLanguageCatalog.find("tl").frequencyListUrl!!.endsWith("tl_full.txt"))
+        assertTrue(KeyboardLanguageCatalog.find("ja").frequencyListUrl!!.endsWith("ja_full.txt"))
+        assertTrue(KeyboardLanguageCatalog.find("hi").frequencyListUrl!!.endsWith("hi_full.txt"))
+        assertTrue(KeyboardLanguageCatalog.find("sk").code == "sk")
+
+        val custom = CustomLanguageSpec(
+            code = "jv",
+            displayName = "Javanese",
+            nativeName = "Basa Jawa",
+            layout = KeyboardScriptLayout.QWERTY
+        )
+        assertEquals("Javanese", KeyboardLanguageCatalog.find("jv", listOf(custom)).displayName)
+
+        val app = ApplicationProvider.getApplicationContext<NeuralKeyApplication>()
+        val prefs = app.keyboardPreferences
+        prefs.setMixedLanguages("en", "ms")
+        assertEquals("en", prefs.activeLanguageCode.first())
+        assertEquals("ms", prefs.secondaryLanguageCode.first())
+        assertTrue("ms" in prefs.enabledLanguageCodes.first())
+
+        prefs.addCustomLanguage(custom)
+        assertTrue("jv" in prefs.enabledLanguageCodes.first())
+        assertTrue(prefs.customLanguages.first().any { it.code == "jv" })
+
+        // Disabling active/mixed secondary clears secondary cleanly
+        prefs.toggleEnabledLanguage("ms")
+        assertNull(prefs.secondaryLanguageCode.first())
     }
 
     private fun assertEqualsUnique(codes: List<String>) {

@@ -14,10 +14,13 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import com.supakeyboard.neuralkey.data.db.NeuralKeyDatabase
@@ -157,5 +160,45 @@ class SettingsDashboardLayoutTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("19 Keyboard Themes", useUnmergedTree = true)
             .assertSingleLineText("19 Keyboard Themes")
+    }
+
+    @Test
+    fun canAddCatalogAndCustomLanguagesAndMixPairInSettings() {
+        setDashboardContent()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("dashboard_tab_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("typing_list").performScrollToNode(hasText("Languages & Dictionaries"))
+        composeRule.onNodeWithTag("add_language_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        // Search "my" alias for Malay and add+mix with English
+        composeRule.onNodeWithTag("add_language_search").performTextInput("my")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("add_lang_option_ms").assertIsDisplayed().performClick()
+        composeRule.waitUntil(3_000) {
+            composeRule.onAllNodesWithText("🇺🇸 EN + 🇲🇾 MS", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("🇺🇸 EN + 🇲🇾 MS", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        // Also verify adding a custom language
+        composeRule.onNodeWithTag("add_language_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("open_custom_language_form").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("custom_lang_name_input").performTextInput("Javanese")
+        composeRule.onNodeWithTag("custom_lang_code_input").performTextInput("jv")
+        composeRule.onNodeWithTag("save_custom_language_button").performClick()
+        composeRule.waitUntil(3_000) {
+            composeRule.onAllNodesWithText("Javanese", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Javanese", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 }

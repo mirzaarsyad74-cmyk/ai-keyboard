@@ -19,10 +19,13 @@ class SuggestionEngine(
     private val model: LanguageModel = LanguageModel.EMPTY,
     private val locale: Locale = Locale.ENGLISH
 ) {
-    private val corrections = SuggestionSeedData.corrections
-    private val seedBigrams = SuggestionSeedData.defaultBigrams
+    private val isEnglish = locale.language == Locale.ENGLISH.language
+    private val corrections: Map<String, String> =
+        if (isEnglish) SuggestionSeedData.corrections else emptyMap()
+    private val seedBigrams: Map<String, List<String>> =
+        if (isEnglish) SuggestionSeedData.defaultBigrams else emptyMap()
     private val seedRanks: Map<String, Int> =
-        SuggestionSeedData.commonWords.withIndex().associate { it.value to it.index }
+        if (isEnglish) SuggestionSeedData.commonWords.withIndex().associate { it.value to it.index } else emptyMap()
 
     /** Every known lowercase word -> log-frequency score. */
     private val base: HashMap<String, Int>
@@ -96,7 +99,13 @@ class SuggestionEngine(
     fun learnedWordCount(): Int = userWords.size
 
     private fun isWord(word: String): Boolean =
-        Companion.isWord(word, allowUnicode = locale.language != Locale.ENGLISH.language)
+        Companion.isWord(word, allowUnicode = !isEnglish)
+
+    fun containsWord(word: String): Boolean {
+        if (!isWord(word)) return false
+        val lower = normalize(word)
+        return base.containsKey(lower) || userWords.containsKey(lower)
+    }
 
     /**
      * Records a word typed or selected by the user into on-device Key Memory.
@@ -160,7 +169,7 @@ class SuggestionEngine(
 
     /** Suggestions shown at the start of a field or sentence, when there is no previous word. */
     fun sentenceStartSuggestions(): List<String> =
-        if (nextWordPredictionEnabled) SENTENCE_STARTERS.take(3) else emptyList()
+        if (nextWordPredictionEnabled && isEnglish) SENTENCE_STARTERS.take(3) else emptyList()
 
     /**
      * Returns up to 3 suggestions: the exact typed token first (so names and custom terms stay
@@ -234,14 +243,14 @@ class SuggestionEngine(
     fun correction(typed: String): String? {
         if (!isWord(typed)) return null
         val lower = normalize(typed)
-        if (typed == lower) ALWAYS_CAPITAL[lower]?.let { return it }
+        if (isEnglish && typed == lower) ALWAYS_CAPITAL[lower]?.let { return it }
         if (typed.length < 3 || typed.all { !it.isLetter() || it.isUpperCase() } ||
             typed.drop(1).any { it.isUpperCase() }) return null
         // Never autocorrect a word the user has personally taught Key Memory
         if ((userWords[lower] ?: 0) > 0) return null
         corrections[lower]?.let { return matchCase(typed, it) }
         // Apostrophe-less contractions are also valid frequency-model tokens, so expand them explicitly.
-        CONTRACTIONS[lower]?.let { return matchCase(typed, it) }
+        if (isEnglish) CONTRACTIONS[lower]?.let { return matchCase(typed, it) }
         if (base.containsKey(lower) || typed.length < 4 || typed.first().isUpperCase() || '\'' in lower) return null
 
         // Only cheap, keyboard-plausible slips of fairly common words may auto-replace.

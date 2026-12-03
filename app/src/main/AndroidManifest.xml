@@ -51,6 +51,7 @@
             android:configChanges="screenSize|smallestScreenSize|orientation|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
             android:exported="true"
             android:label="@string/settings_title"
+            android:launchMode="singleTop"
             android:resizeableActivity="true"
             android:theme="@style/Theme.NeuralKey"
             android:windowSoftInputMode="adjustResize">

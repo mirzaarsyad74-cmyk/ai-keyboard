@@ -11,17 +11,31 @@ interface TypingEditor {
     fun batch(block: () -> Unit)
 }
 
-class TypingController(private val engine: () -> SuggestionEngine?) {
+class TypingController(
+    private val engine: () -> SuggestionEngine?,
+    private val secondaryEngine: () -> SuggestionEngine?
+) {
+    constructor(engine: () -> SuggestionEngine?) : this(engine, { null })
     private data class Undo(
         val original: String,
         val replacement: String,
         val before: String,
         val after: String,
         val learnedWord: String? = null,
-        val previousWord: String? = null
+        val previousWord: String? = null,
+        val usedSecondary: Boolean = false
     )
     private var undo: Undo? = null
     private var keepOriginalOnce: String? = null
+
+    private fun targetEngineFor(word: String?): Pair<SuggestionEngine?, Boolean> {
+        val primary = engine()
+        val secondary = secondaryEngine()
+        if (word != null && secondary != null && secondary.containsWord(word) && primary?.containsWord(word) != true) {
+            return secondary to true
+        }
+        return primary to false
+    }
 
     fun currentWord(editor: TypingEditor): String? {
         if (editor.hasSelection()) return null
@@ -55,21 +69,33 @@ class TypingController(private val engine: () -> SuggestionEngine?) {
         undo = null
         val word = if (text == " ") currentWord(editor) else null
         val prev = if (text == " ") previousWord(editor) else null
+        val primary = engine()
+        val secondary = secondaryEngine()
         val corrected = if (autoCorrect && word != null) {
-            word.takeUnless { it == keepOriginalOnce }?.let { engine()?.correction(it) }
+            word.takeUnless { it == keepOriginalOnce }?.let { w ->
+                val knownInPrimary = primary?.containsWord(w) == true
+                val knownInSecondary = secondary?.containsWord(w) == true
+                when {
+                    knownInPrimary && !knownInSecondary -> primary?.correction(w)
+                    knownInSecondary -> null // Valid word in mixed secondary language: preserve as-typed
+                    else -> primary?.correction(w) ?: secondary?.correction(w)
+                }
+            }
         } else null
         keepOriginalOnce = null
         if (word != null && corrected != null && word != corrected) {
+            val (targetEngine, usedSec) = targetEngineFor(corrected)
             editor.batch {
                 editor.deleteBefore(word.length)
                 editor.commit(corrected + text)
             }
-            if (learnMemory) engine()?.recordWord(corrected, prev)
-            undo = Undo(word, corrected + text, editor.beforeCursor(128), editor.afterCursor(32), corrected, prev)
+            if (learnMemory) targetEngine?.recordWord(corrected, prev)
+            undo = Undo(word, corrected + text, editor.beforeCursor(128), editor.afterCursor(32), corrected, prev, usedSec)
         } else {
             editor.commit(text)
             if (learnMemory && word != null && text == " ") {
-                engine()?.recordWord(word, prev)
+                val (targetEngine, _) = targetEngineFor(word)
+                targetEngine?.recordWord(word, prev)
             }
         }
     }
@@ -78,13 +104,14 @@ class TypingController(private val engine: () -> SuggestionEngine?) {
         if (editor.hasSelection() || suggestion !in candidates) return false
         val word = currentWord(editor)
         val prev = previousWord(editor)
+        val (targetEngine, _) = targetEngineFor(suggestion)
         if (word != null) {
             undo = null
             editor.batch {
                 editor.deleteBefore(word.length)
                 editor.commit(suggestion + " ")
             }
-            if (learnMemory) engine()?.recordWord(suggestion, prev)
+            if (learnMemory) targetEngine?.recordWord(suggestion, prev)
             return true
         }
         // Support selecting a slash command candidate when typing '/'
@@ -104,7 +131,7 @@ class TypingController(private val engine: () -> SuggestionEngine?) {
         if (atWordBoundaryAfterSpace) {
             undo = null
             editor.commit(suggestion + " ")
-            if (learnMemory) engine()?.recordWord(suggestion, prev)
+            if (learnMemory) targetEngine?.recordWord(suggestion, prev)
             return true
         }
         // Support selecting a sentence-starter suggestion in an empty field or after a line break
@@ -114,7 +141,7 @@ class TypingController(private val engine: () -> SuggestionEngine?) {
         if (atFieldStart) {
             undo = null
             editor.commit(suggestion + " ")
-            if (learnMemory) engine()?.recordWord(suggestion, null)
+            if (learnMemory) targetEngine?.recordWord(suggestion, null)
             return true
         }
         return false
@@ -126,14 +153,23 @@ class TypingController(private val engine: () -> SuggestionEngine?) {
      */
     fun glide(editor: TypingEditor, rawPath: String, learnMemory: Boolean = true): List<String> {
         val prev = previousWord(editor)
-        val candidates = engine()?.decodeGlidePath(rawPath, prev).orEmpty()
-        val best = candidates.firstOrNull() ?: return emptyList()
+        val primary = engine()
+        val secondary = secondaryEngine()
+        val primaryCandidates = primary?.decodeGlidePath(rawPath, prev).orEmpty()
+        val secondaryCandidates = secondary?.decodeGlidePath(rawPath, prev).orEmpty()
+        val candidates = if (secondaryCandidates.isEmpty()) {
+            primaryCandidates
+        } else {
+            (primaryCandidates.take(2) + secondaryCandidates.take(2)).distinct().take(3)
+        }
+        val best = primaryCandidates.firstOrNull() ?: secondaryCandidates.firstOrNull() ?: return emptyList()
         undo = null
         val beforeChar = editor.beforeCursor(1).firstOrNull()
         val needsLeadingSpace = beforeChar != null && !beforeChar.isWhitespace() && beforeChar !in "([{\"'“"
         val toCommit = (if (needsLeadingSpace) " " else "") + best + " "
         editor.commit(toCommit)
-        if (learnMemory) engine()?.recordWord(best, prev)
+        val (targetEngine, _) = targetEngineFor(best)
+        if (learnMemory) targetEngine?.recordWord(best, prev)
         return candidates
     }
 
@@ -148,8 +184,9 @@ class TypingController(private val engine: () -> SuggestionEngine?) {
                 editor.deleteBefore(previous.replacement.length)
                 editor.commit(previous.original)
             }
-            previous.learnedWord?.let { engine()?.unlearnWord(it, previous.previousWord) }
-            engine()?.recordWord(previous.original, previous.previousWord, force = true)
+            val undoEngine = if (previous.usedSecondary) secondaryEngine() ?: engine() else engine()
+            previous.learnedWord?.let { undoEngine?.unlearnWord(it, previous.previousWord) }
+            undoEngine?.recordWord(previous.original, previous.previousWord, force = true)
             keepOriginalOnce = previous.original
         } else {
             val before = editor.beforeCursor(2)

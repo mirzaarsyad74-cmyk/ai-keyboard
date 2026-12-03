@@ -77,14 +77,14 @@ class KeyboardLayoutTest {
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp-port")
-    fun narrowWindowKeepsSwitchAndHideControlsAccessible() {
+    fun narrowWindowKeepsCommaAndHideControlsAccessible() {
         val intents = mutableListOf<KeyboardIntent>()
         compose.setContent {
             MaterialTheme { KeyboardRootView(KeyboardUiState(), intents::add) }
         }
-        compose.onNodeWithContentDescription("Switch keyboard").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription(",").assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("Hide keyboard").assertIsDisplayed().performClick()
-        assertTrue(KeyboardIntent.SwitchToNextIme in intents)
+        assertTrue(KeyboardIntent.KeyPress(",") in intents)
         assertTrue(KeyboardIntent.HideKeyboard in intents)
     }
 
@@ -96,9 +96,9 @@ class KeyboardLayoutTest {
             }
         }
         val root = compose.onNodeWithTag("root").getUnclippedBoundsInRoot()
-        val switch = compose.onNodeWithContentDescription("Switch keyboard").getUnclippedBoundsInRoot()
+        val comma = compose.onNodeWithContentDescription(",").getUnclippedBoundsInRoot()
         val enter = compose.onNodeWithContentDescription("Enter").getUnclippedBoundsInRoot()
-        assertTrue(switch.left >= root.left)
+        assertTrue(comma.left >= root.left)
         assertTrue(enter.right <= root.right)
         assertTrue(root.bottom - root.top < 220.dp)
     }
@@ -352,5 +352,56 @@ class KeyboardLayoutTest {
         compose.onNodeWithText("Polished Beta Result").assertIsDisplayed()
         compose.onNodeWithText("✓ Use Model A").performClick()
         assertTrue(KeyboardIntent.CommitArenaWinner("Polished Alpha Result", "model-a") in intents)
+    }
+
+    @Test fun mixedLanguageSpacebarAndQuickLanguagePanelWork() {
+        val intents = mutableListOf<KeyboardIntent>()
+        val state = mutableStateOf(
+            KeyboardUiState(
+                activeLanguageCode = "en",
+                secondaryLanguageCode = "ms",
+                enabledLanguageCodes = setOf("en", "ms")
+            )
+        )
+        compose.setContent {
+            MaterialTheme {
+                KeyboardRootView(state.value, intents::add)
+            }
+        }
+        compose.onNodeWithText("English + Malay").assertIsDisplayed()
+
+        compose.runOnIdle {
+            state.value = state.value.copy(mode = KeyboardMode.LanguagePickerMode)
+        }
+        compose.onNodeWithText("Add / Download").assertIsDisplayed().performClick()
+        assertTrue(KeyboardIntent.OpenLanguageSettings in intents)
+
+        compose.onNodeWithText("Mixed ✓").assertIsDisplayed().performClick()
+        assertTrue(KeyboardIntent.ToggleMixedLanguage("ms") in intents)
+
+        compose.onNodeWithTag("quick_language_list").performScrollToNode(hasText("Indonesian"))
+        compose.onNodeWithContentDescription("Add Indonesian").performClick()
+        assertTrue(KeyboardIntent.EnableLanguage("id") in intents)
+    }
+
+    @Test fun holdingNumberKeyShowsGboardMiniSuperscriptPopupAndCommitsOnRelease() {
+        val intents = mutableListOf<KeyboardIntent>()
+        compose.setContent {
+            MaterialTheme {
+                KeyboardRootView(KeyboardUiState(showNumberRow = true), intents::add)
+            }
+        }
+        compose.onNodeWithContentDescription("2").performTouchInput {
+            down(center)
+        }
+        compose.mainClock.advanceTimeBy(450)
+        compose.waitForIdle()
+        compose.onNodeWithText("²").assertIsDisplayed()
+        compose.onNodeWithText("⅔").assertIsDisplayed()
+        compose.onNodeWithContentDescription("2").performTouchInput {
+            up()
+        }
+        compose.waitForIdle()
+        assertTrue(KeyboardIntent.KeyPress("²") in intents)
     }
 }

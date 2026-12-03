@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -52,9 +53,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
@@ -131,11 +134,17 @@ import com.supakeyboard.neuralkey.ime.clipboard.ScreenshotFinder
 import com.supakeyboard.neuralkey.ime.haptics.HapticManager
 import com.supakeyboard.neuralkey.ime.mvi.OneHandedMode
 import com.supakeyboard.neuralkey.ime.theme.KeyboardThemes
+import com.supakeyboard.neuralkey.ime.typing.CustomLanguageSpec
 import com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog
+import com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageSpec
+import com.supakeyboard.neuralkey.ime.typing.KeyboardScriptLayout
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class SettingsActivity : ComponentActivity() {
+
+    private var requestedTab by mutableIntStateOf(0)
+    private var focusLanguagesRequestId by mutableIntStateOf(0)
 
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -160,6 +169,8 @@ class SettingsActivity : ComponentActivity() {
             )
         )
         super.onCreate(savedInstanceState)
+
+        handleNavigationIntent(intent)
 
         if (intent?.getBooleanExtra("REQUEST_MIC_PERMISSION", false) == true) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -188,9 +199,37 @@ class SettingsActivity : ComponentActivity() {
                 )
             }
             MaterialTheme(colorScheme = colorScheme) {
-                CompanionDashboard()
+                CompanionDashboard(
+                    initialTab = requestedTab,
+                    focusLanguagesRequestId = focusLanguagesRequestId
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNavigationIntent(intent)
+    }
+
+    private fun handleNavigationIntent(intent: Intent?) {
+        if (intent == null) return
+        val tab = intent.getIntExtra(EXTRA_OPEN_TAB, -1)
+        val focusLang = intent.getBooleanExtra(EXTRA_FOCUS_LANGUAGES, false)
+        if (tab in 0..3) {
+            requestedTab = tab
+        } else if (focusLang) {
+            requestedTab = 1
+        }
+        if (focusLang) {
+            focusLanguagesRequestId++
+        }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_TAB = "OPEN_TAB"
+        const val EXTRA_FOCUS_LANGUAGES = "FOCUS_LANGUAGES"
     }
 }
 
@@ -201,7 +240,10 @@ private data class DashboardTabItem(
 )
 
 @Composable
-fun CompanionDashboard() {
+fun CompanionDashboard(
+    initialTab: Int = 0,
+    focusLanguagesRequestId: Int = 0
+) {
     val context = LocalContext.current
     val app = NeuralKeyApplication.instance
     val preferences = app.keyboardPreferences
@@ -209,7 +251,12 @@ fun CompanionDashboard() {
     val repository = app.openRouterRepository
     val keyMemoryStore = app.keyMemoryStore
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
+    LaunchedEffect(initialTab, focusLanguagesRequestId) {
+        if (focusLanguagesRequestId > 0 || initialTab != 0) {
+            selectedTab = initialTab.coerceIn(0, 3)
+        }
+    }
     var isEnabled by remember { mutableStateOf(checkIsImeEnabled(context)) }
     var isSelected by remember { mutableStateOf(checkIsImeSelected(context)) }
     var hasGeminiKey by remember { mutableStateOf(secureKeyStorage.hasGeminiApiKey()) }
@@ -463,7 +510,8 @@ fun CompanionDashboard() {
                     1 -> TypingPreferencesTab(
                         app = app,
                         preferences = preferences,
-                        keyMemoryStore = keyMemoryStore
+                        keyMemoryStore = keyMemoryStore,
+                        focusLanguagesRequestId = focusLanguagesRequestId
                     )
                     2 -> GeminiAiAndTonesTab(
                         repository = repository,
@@ -1023,13 +1071,21 @@ private fun HomeSetupTab(
 private fun TypingPreferencesTab(
     app: NeuralKeyApplication,
     preferences: KeyboardPreferences,
-    keyMemoryStore: com.supakeyboard.neuralkey.ime.typing.KeyMemoryStore
+    keyMemoryStore: com.supakeyboard.neuralkey.ime.typing.KeyMemoryStore,
+    focusLanguagesRequestId: Int = 0
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val view = LocalView.current
     val cs = MaterialTheme.colorScheme
     val hapticManager = remember { HapticManager.getInstance(context) }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(focusLanguagesRequestId) {
+        if (focusLanguagesRequestId > 0) {
+            listState.animateScrollToItem(1)
+        }
+    }
 
     val showNumberRow by preferences.showNumberRow.collectAsState(initial = false)
     val showEmojiKey by preferences.showEmojiKey.collectAsState(initial = true)
@@ -1051,13 +1107,20 @@ private fun TypingPreferencesTab(
     val soundEnabled by preferences.soundFeedbackEnabled.collectAsState(initial = false)
     val screenshotPasteEnabled by preferences.screenshotPasteEnabled.collectAsState(initial = false)
     val activeLanguageCode by preferences.activeLanguageCode.collectAsState(initial = "en")
+    val secondaryLanguageCode by preferences.secondaryLanguageCode.collectAsState(initial = null)
     val enabledLanguageCodes by preferences.enabledLanguageCodes.collectAsState(initial = setOf("en"))
+    val customLanguages by preferences.customLanguages.collectAsState(initial = emptyList())
     val bilingualEnabled by preferences.bilingualSuggestionsEnabled.collectAsState(initial = true)
+
+    LaunchedEffect(customLanguages) {
+        app.dictionaryManager.setCustomLanguages(customLanguages)
+    }
 
     var packRefreshTick by remember { mutableIntStateOf(0) }
     var downloadingLangCode by remember { mutableStateOf<String?>(null) }
     var isUpdatingAllPacks by remember { mutableStateOf(false) }
     var dictStatusMessage by remember { mutableStateOf<String?>(null) }
+    var showAddLanguageDialog by remember { mutableStateOf(false) }
 
     val screenshotPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -1069,7 +1132,9 @@ private fun TypingPreferencesTab(
     val topLearnedWords by keyMemoryStore.topLearnedWords.collectAsState()
     var customWordInput by remember { mutableStateOf("") }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .testTag("typing_list")
@@ -1173,7 +1238,11 @@ private fun TypingPreferencesTab(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    ) {
                         Text(
                             text = "Languages & Dictionaries",
                             fontSize = 16.sp,
@@ -1181,10 +1250,21 @@ private fun TypingPreferencesTab(
                             color = cs.onSurface
                         )
                         Text(
-                            text = "Select languages to enable on your spacebar and download offline 40k word packs.",
+                            text = "Add languages to switch on your spacebar and download offline 40k word packs.",
                             fontSize = 12.sp,
                             color = cs.onSurfaceVariant
                         )
+                    }
+                    Button(
+                        onClick = { showAddLanguageDialog = true },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .testTag("add_language_button")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Add", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
@@ -1242,13 +1322,141 @@ private fun TypingPreferencesTab(
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                val downloadedSnapshot = remember(packRefreshTick) {
-                    KeyboardLanguageCatalog.languages.associate {
+                val allLanguages = remember(customLanguages) {
+                    KeyboardLanguageCatalog.allLanguages(customLanguages)
+                }
+                val activeLangSpec = remember(activeLanguageCode, allLanguages) {
+                    allLanguages.firstOrNull { it.code.equals(activeLanguageCode, ignoreCase = true) } ?: allLanguages.first()
+                }
+                val secondaryLangSpec = remember(secondaryLanguageCode, activeLanguageCode, allLanguages) {
+                    secondaryLanguageCode
+                        ?.takeIf { it.isNotBlank() && !it.equals(activeLanguageCode, ignoreCase = true) }
+                        ?.let { sec -> allLanguages.firstOrNull { it.code.equals(sec, ignoreCase = true) } }
+                }
+                val enabledOthers = remember(allLanguages, enabledLanguageCodes, activeLanguageCode) {
+                    allLanguages.filter {
+                        (it.code in enabledLanguageCodes || it.code == "en") &&
+                            !it.code.equals(activeLanguageCode, ignoreCase = true)
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(cs.surfaceVariant.copy(alpha = 0.55f))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Mix up to 2 languages",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface
+                        )
+                        Text(
+                            text = if (secondaryLangSpec != null) {
+                                "${activeLangSpec.flag} ${activeLangSpec.code.uppercase()} + ${secondaryLangSpec.flag} ${secondaryLangSpec.code.uppercase()}"
+                            } else {
+                                "${activeLangSpec.flag} ${activeLangSpec.code.uppercase()} only"
+                            },
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = cs.primary
+                        )
+                    }
+                    Text(
+                        text = "Type two languages together (e.g. English + Malay) without switching.",
+                        fontSize = 11.sp,
+                        color = cs.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val singleSelected = secondaryLangSpec == null
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (singleSelected) cs.primary else cs.surface)
+                                .border(1.dp, if (singleSelected) cs.primary else cs.outline.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                                .clickable { scope.launch { preferences.setSecondaryLanguageCode(null) } }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "Single only",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (singleSelected) cs.onPrimary else cs.onSurface,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        if (enabledOthers.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(cs.surface)
+                                    .border(1.dp, cs.primary.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                                    .clickable { showAddLanguageDialog = true }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = "+ Pick 2nd language",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.primary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        } else {
+                            enabledOthers.forEach { other ->
+                                val isMixed = secondaryLangSpec?.code.equals(other.code, ignoreCase = true)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isMixed) cs.primary else cs.surface)
+                                        .border(1.dp, if (isMixed) cs.primary else cs.outline.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            scope.launch {
+                                                preferences.setSecondaryLanguageCode(if (isMixed) null else other.code)
+                                            }
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = "${other.flag} + ${other.displayName}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isMixed) cs.onPrimary else cs.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                val orderedLanguages = remember(allLanguages, enabledLanguageCodes) {
+                    val enabled = allLanguages.filter { it.code in enabledLanguageCodes || it.code == "en" }
+                    val disabled = allLanguages.filter { it.code != "en" && it.code !in enabledLanguageCodes }
+                    enabled + disabled
+                }
+                val downloadedSnapshot = remember(packRefreshTick, allLanguages) {
+                    allLanguages.associate {
                         it.code to app.dictionaryManager.isPackDownloaded(it.code)
                     }
                 }
-                KeyboardLanguageCatalog.languages.forEach { spec ->
-                    val isEnabledLang = enabledLanguageCodes.contains(spec.code)
+                orderedLanguages.forEach { spec ->
+                    val isEnabledLang = spec.code == "en" || enabledLanguageCodes.contains(spec.code)
                     val isActiveLang = activeLanguageCode == spec.code
                     val isDownloaded = downloadedSnapshot[spec.code] == true
                     val isBusy = downloadingLangCode == spec.code
@@ -1257,8 +1465,15 @@ private fun TypingPreferencesTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable(enabled = isEnabledLang) {
-                                scope.launch { preferences.setActiveLanguageCode(spec.code) }
+                            .clickable {
+                                scope.launch {
+                                    if (isEnabledLang) {
+                                        preferences.setActiveLanguageCode(spec.code)
+                                    } else {
+                                        preferences.enableLanguage(spec.code)
+                                        dictStatusMessage = "Added ${spec.displayName}!"
+                                    }
+                                }
                             }
                             .padding(vertical = 6.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -1283,6 +1498,20 @@ private fun TypingPreferencesTab(
                                         fontWeight = FontWeight.Bold,
                                         color = cs.primary
                                     )
+                                } else if (secondaryLangSpec?.code.equals(spec.code, ignoreCase = true)) {
+                                    Text(
+                                        text = "MIXED",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = cs.primary
+                                    )
+                                } else if (spec.isCustom) {
+                                    Text(
+                                        text = "CUSTOM",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = cs.secondary
+                                    )
                                 }
                             }
                             Text(
@@ -1293,6 +1522,7 @@ private fun TypingPreferencesTab(
                                         when {
                                             spec.code == "en" -> "Built-in 100k+"
                                             isDownloaded -> "Offline pack ready"
+                                            spec.isCustom -> "Custom (${spec.code})"
                                             else -> "Starter words (download 40k)"
                                         }
                                     )
@@ -1301,7 +1531,25 @@ private fun TypingPreferencesTab(
                                 color = cs.onSurfaceVariant
                             )
                         }
-                        if (spec.code != "en") {
+                        if (spec.isCustom) {
+                            IconButton(
+                                onClick = {
+                                    scope.launch {
+                                        preferences.removeCustomLanguage(spec.code)
+                                        dictStatusMessage = "Removed ${spec.displayName}."
+                                    }
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = "Remove ${spec.displayName}",
+                                    tint = Color(0xFFD93025),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        if (spec.code != "en" && (!spec.isCustom || spec.code.length == 2)) {
                             OutlinedButton(
                                 enabled = !isBusy && !isUpdatingAllPacks,
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -1312,9 +1560,7 @@ private fun TypingPreferencesTab(
                                         dictStatusMessage = "Downloading ${spec.displayName} dictionary..."
                                         app.dictionaryManager.downloadLanguagePack(spec.code)
                                             .onSuccess { count ->
-                                                if (!isEnabledLang) {
-                                                    preferences.toggleEnabledLanguage(spec.code)
-                                                }
+                                                preferences.enableLanguage(spec.code)
                                                 packRefreshTick++
                                                 dictStatusMessage = "${spec.displayName}: downloaded $count words offline!"
                                             }
@@ -1336,7 +1582,9 @@ private fun TypingPreferencesTab(
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = if (isDownloaded) "Update" else "Download",
-                                        fontSize = 11.sp
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -1344,6 +1592,8 @@ private fun TypingPreferencesTab(
                         }
                         Switch(
                             checked = isEnabledLang,
+                            enabled = spec.code != "en",
+                            modifier = Modifier.testTag("lang_switch_${spec.code}"),
                             onCheckedChange = {
                                 scope.launch { preferences.toggleEnabledLanguage(spec.code) }
                             }
@@ -1550,6 +1800,263 @@ private fun TypingPreferencesTab(
                         }
                     }
                 )
+            }
+        }
+    }
+
+    if (showAddLanguageDialog) {
+        val existingCatalog = remember(customLanguages) {
+            KeyboardLanguageCatalog.allLanguages(customLanguages)
+        }
+        AddLanguageDialog(
+            allLanguages = existingCatalog,
+            enabledCodes = enabledLanguageCodes,
+            activeLanguageCode = activeLanguageCode,
+            onDismiss = { showAddLanguageDialog = false },
+            onSelectCatalogLanguage = { spec, mixWithActive ->
+                scope.launch {
+                    preferences.enableLanguage(spec.code)
+                    if (mixWithActive && !spec.code.equals(activeLanguageCode, ignoreCase = true)) {
+                        preferences.setSecondaryLanguageCode(spec.code)
+                        dictStatusMessage = "Added & mixed: ${activeLanguageCode.uppercase()} + ${spec.displayName}!"
+                    } else {
+                        dictStatusMessage = "Added ${spec.displayName}!"
+                    }
+                }
+                showAddLanguageDialog = false
+            },
+            onCreateCustomLanguage = { name, nativeName, code, layout, mixWithActive ->
+                val cleanName = name.trim()
+                val generatedCode = code.trim().lowercase(java.util.Locale.ROOT)
+                    .ifBlank { cleanName.lowercase(java.util.Locale.ROOT).replace(Regex("[^a-z0-9]"), "").take(6) }
+                if (cleanName.isNotBlank() && generatedCode.isNotBlank() && generatedCode != "en") {
+                    scope.launch {
+                        preferences.addCustomLanguage(
+                            CustomLanguageSpec(
+                                code = generatedCode,
+                                displayName = cleanName,
+                                nativeName = nativeName.trim().ifBlank { cleanName },
+                                flag = "🌐",
+                                layout = layout
+                            )
+                        )
+                        if (mixWithActive && !generatedCode.equals(activeLanguageCode, ignoreCase = true)) {
+                            preferences.setSecondaryLanguageCode(generatedCode)
+                        }
+                        dictStatusMessage = "Added custom language $cleanName ($generatedCode)!"
+                    }
+                    showAddLanguageDialog = false
+                }
+            }
+        )
+    }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddLanguageDialog(
+    allLanguages: List<KeyboardLanguageSpec>,
+    enabledCodes: Set<String>,
+    activeLanguageCode: String,
+    onDismiss: () -> Unit,
+    onSelectCatalogLanguage: (KeyboardLanguageSpec, Boolean) -> Unit,
+    onCreateCustomLanguage: (name: String, nativeName: String, code: String, layout: KeyboardScriptLayout, mixWithActive: Boolean) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    var searchQuery by remember { mutableStateOf("") }
+    var mixWithActive by remember { mutableStateOf(true) }
+    var showCustomForm by remember { mutableStateOf(false) }
+    var customName by remember { mutableStateOf("") }
+    var customNative by remember { mutableStateOf("") }
+    var customCode by remember { mutableStateOf("") }
+    var customLayout by remember { mutableStateOf(KeyboardScriptLayout.QWERTY) }
+
+    val filteredLanguages = remember(allLanguages, searchQuery) {
+        val q = searchQuery.trim().lowercase(java.util.Locale.ROOT)
+        if (q.isEmpty()) {
+            allLanguages.filter { it.code != "en" }
+        } else {
+            allLanguages.filter { spec ->
+                val malayAliasMatch = spec.code == "ms" && (q == "my" || q.contains("malay") || q.contains("melayu"))
+                spec.code != "en" && (
+                    malayAliasMatch ||
+                        spec.displayName.lowercase(java.util.Locale.ROOT).contains(q) ||
+                        spec.nativeName.lowercase(java.util.Locale.ROOT).contains(q) ||
+                        spec.code.lowercase(java.util.Locale.ROOT).contains(q)
+                    )
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.5f))
+            .clickable { onDismiss() }
+            .padding(20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = false) {},
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = cs.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = if (showCustomForm) "Create Custom Language" else "Add Language",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface
+                )
+                if (!showCustomForm) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Search (e.g. Malay, my, Slovak, Arabic...)", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("add_language_search")
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { mixWithActive = !mixWithActive }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Mix with ${activeLanguageCode.uppercase()} (2-language mode)",
+                            fontSize = 12.sp,
+                            color = cs.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(checked = mixWithActive, onCheckedChange = { mixWithActive = it })
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        filteredLanguages.forEach { spec ->
+                            val alreadyEnabled = spec.code in enabledCodes
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("add_lang_option_${spec.code}")
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(cs.surfaceVariant.copy(alpha = 0.5f))
+                                    .clickable { onSelectCatalogLanguage(spec, mixWithActive) }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(spec.flag, fontSize = 18.sp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(spec.displayName, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = cs.onSurface)
+                                    Text("${spec.nativeName} (${spec.code})", fontSize = 11.sp, color = cs.onSurfaceVariant)
+                                }
+                                Text(
+                                    text = if (alreadyEnabled) "Mix" else "Add",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = cs.primary
+                                )
+                            }
+                        }
+                    }
+                    TextButton(
+                        onClick = { showCustomForm = true },
+                        modifier = Modifier.testTag("open_custom_language_form")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Can't find it? Add Custom Language", fontSize = 12.sp)
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = customName,
+                        onValueChange = { customName = it },
+                        label = { Text("Language Name (e.g. Javanese)", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("custom_lang_name_input")
+                    )
+                    OutlinedTextField(
+                        value = customNative,
+                        onValueChange = { customNative = it },
+                        label = { Text("Native Name (optional)", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = customCode,
+                        onValueChange = { customCode = it },
+                        label = { Text("Language Code (e.g. jv)", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("custom_lang_code_input")
+                    )
+                    Text("Keyboard Layout", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurfaceVariant)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        KeyboardScriptLayout.entries.forEach { layout ->
+                            val selected = customLayout == layout
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) cs.primary else cs.surfaceVariant)
+                                    .clickable { customLayout = layout }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = layout.name,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) cs.onPrimary else cs.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = {
+                        if (showCustomForm) showCustomForm = false else onDismiss()
+                    }) {
+                        Text(if (showCustomForm) "Back" else "Close")
+                    }
+                    if (showCustomForm) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            enabled = customName.isNotBlank(),
+                            onClick = {
+                                onCreateCustomLanguage(customName, customNative, customCode, customLayout, mixWithActive)
+                            },
+                            modifier = Modifier.testTag("save_custom_language_button")
+                        ) {
+                            Text("Save Language")
+                        }
+                    }
+                }
             }
         }
     }

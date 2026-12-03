@@ -67,16 +67,38 @@ fun KeyboardGridView(
     val isNumericField = inputType and EditorInfo.TYPE_MASK_CLASS == EditorInfo.TYPE_CLASS_NUMBER
     val isPhoneField = inputType and EditorInfo.TYPE_MASK_CLASS == EditorInfo.TYPE_CLASS_PHONE
 
-    val activeLangSpec = remember(uiState.activeLanguageCode) {
-        com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog.find(uiState.activeLanguageCode)
+    val activeLangSpec = remember(uiState.activeLanguageCode, uiState.customLanguages) {
+        com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog.find(
+            uiState.activeLanguageCode,
+            uiState.customLanguages
+        )
+    }
+    val secondaryLangSpec = remember(uiState.secondaryLanguageCode, uiState.activeLanguageCode, uiState.customLanguages) {
+        uiState.secondaryLanguageCode
+            ?.takeIf { it.isNotBlank() && !it.equals(uiState.activeLanguageCode, ignoreCase = true) }
+            ?.let {
+                com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog.findOrNull(it, uiState.customLanguages)
+            }
+    }
+    val spacebarLanguageLabel = remember(activeLangSpec, secondaryLangSpec) {
+        if (secondaryLangSpec != null) {
+            "${activeLangSpec.displayName} + ${secondaryLangSpec.displayName}"
+        } else {
+            activeLangSpec.nativeName
+        }
     }
 
     val baseLetterRows = remember(uiState.showNumberRow, uiState.showEmojiKey, activeLangSpec.code) {
         val scriptRows = KeyboardLayouts.forScript(activeLangSpec.layout)
         val rows = scriptRows.mapIndexed { idx, row ->
             if (idx == scriptRows.lastIndex && !uiState.showEmojiKey) {
-                row.map { key ->
-                    if (key.type == KeyType.EMOJI) KeyDefinition(",", type = KeyType.COMMA, weight = 0.9f) else key
+                val emojiWeight = row.filter { it.type == KeyType.EMOJI }.sumOf { it.weight.toDouble() }.toFloat()
+                row.mapNotNull { key ->
+                    when (key.type) {
+                        KeyType.EMOJI -> null
+                        KeyType.SPACE -> key.copy(weight = key.weight + emojiWeight)
+                        else -> key
+                    }
                 }
             } else {
                 row
@@ -103,7 +125,10 @@ fun KeyboardGridView(
 
     var activePopup by remember { mutableStateOf<KeyPopupState?>(null) }
     var selectedLongPressIndex by remember { mutableIntStateOf(0) }
-    val optionSlotWidthPx = with(LocalDensity.current) { 34.dp.toPx() }
+    val density = LocalDensity.current
+    val optionSlotWidthPx = with(density) { 34.dp.toPx() }
+    val popupHorizontalPaddingPx = with(density) { 6.dp.toPx() }
+    val popupEdgeMarginPx = with(density) { 4.dp.toPx() }
 
     val handleGlideUpdate: (Char, Offset) -> Unit = { startChar, rootPos ->
         if (glidedChars.isEmpty()) {
@@ -240,18 +265,30 @@ fun KeyboardGridView(
                                     activePopup = popup
                                     if (popup == null) selectedLongPressIndex = 0
                                 },
-                                onLongPressDragOffsetChanged = { dx ->
-                                    val options = activePopup?.longPressOptions.orEmpty()
-                                    if (options.size > 1) {
-                                        val step = (dx / optionSlotWidthPx).roundToInt()
-                                        selectedLongPressIndex = step.coerceIn(0, options.lastIndex)
+                                onLongPressDragOffsetChanged = { dx, pointerRootX ->
+                                    val popup = activePopup
+                                    val options = popup?.longPressOptions.orEmpty()
+                                    if (options.isNotEmpty()) {
+                                        selectedLongPressIndex = if (dx == 0f) {
+                                            0
+                                        } else {
+                                            val popupWidthPx = options.size * optionSlotWidthPx + popupHorizontalPaddingPx * 2f
+                                            val localCenterX = popup!!.keyBoundsInRoot.center.x - gridRootPosition.x
+                                            val maxLeft = (gridWidthPx - popupWidthPx - popupEdgeMarginPx).coerceAtLeast(0f)
+                                            // Align default option 0 directly above the pressed key (like Gboard), clamped within grid
+                                            val preferredLeft = localCenterX - (popupHorizontalPaddingPx + optionSlotWidthPx / 2f)
+                                            val popupLeftX = preferredLeft.coerceIn(popupEdgeMarginPx.coerceAtMost(maxLeft), maxLeft)
+                                            val pointerInGridX = pointerRootX - gridRootPosition.x
+                                            val slot = ((pointerInGridX - popupLeftX - popupHorizontalPaddingPx) / optionSlotWidthPx).toInt()
+                                            slot.coerceIn(0, options.lastIndex)
+                                        }
                                     }
                                 },
                                 selectedLongPressIndex = selectedLongPressIndex,
                                 isAiConfigured = uiState.isAiConfigured,
                                 showKeyBorders = uiState.showKeyBorders,
                                 showKeyPreviewPopup = uiState.showKeyPreviewPopup,
-                                spacebarLanguageLabel = activeLangSpec.nativeName
+                                spacebarLanguageLabel = spacebarLanguageLabel
                             )
                         }
                     }
@@ -260,10 +297,9 @@ fun KeyboardGridView(
 
             // Gboard-style non-blocking floating key preview / long-press picker overlay
             activePopup?.let { popup ->
-                val density = LocalDensity.current
                 val options = popup.longPressOptions
-                val isMultiOption = options.size > 1
-                val popupWidthDp = if (isMultiOption) (options.size * 34 + 12).dp else 44.dp
+                val hasLongPressOptions = options.isNotEmpty()
+                val popupWidthDp = if (hasLongPressOptions) (options.size * 34 + 12).dp else 44.dp
                 val popupHeightDp = 46.dp
                 val popupWidthPx = with(density) { popupWidthDp.toPx() }
                 val popupHeightPx = with(density) { popupHeightDp.toPx() }
@@ -271,8 +307,14 @@ fun KeyboardGridView(
 
                 val localCenterX = popup.keyBoundsInRoot.center.x - gridRootPosition.x
                 val localTopY = popup.keyBoundsInRoot.top - gridRootPosition.y
-                val maxLeft = (gridWidthPx - popupWidthPx).coerceAtLeast(0f)
-                val xPx = (localCenterX - popupWidthPx / 2f).coerceIn(0f, maxLeft)
+                val maxLeft = (gridWidthPx - popupWidthPx - popupEdgeMarginPx).coerceAtLeast(0f)
+                val minLeft = popupEdgeMarginPx.coerceAtMost(maxLeft)
+                val preferredLeft = if (hasLongPressOptions) {
+                    localCenterX - (popupHorizontalPaddingPx + optionSlotWidthPx / 2f)
+                } else {
+                    localCenterX - popupWidthPx / 2f
+                }
+                val xPx = preferredLeft.coerceIn(minLeft, maxLeft)
                 val yPx = (localTopY - popupHeightPx - gapPx).coerceAtLeast(0f)
 
                 val popupShape = RoundedCornerShape(14.dp)
@@ -288,11 +330,11 @@ fun KeyboardGridView(
                         .clip(popupShape)
                         .background(popupBg)
                         .border(1.dp, theme.keyBorderColor, popupShape)
-                        .padding(horizontal = if (isMultiOption) 6.dp else 0.dp),
+                        .padding(horizontal = if (hasLongPressOptions) 6.dp else 0.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (isMultiOption) {
+                    if (hasLongPressOptions) {
                         options.forEachIndexed { idx, ch ->
                             val selected = idx == selectedLongPressIndex
                             Box(
