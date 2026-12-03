@@ -74,4 +74,17 @@ class SuggestionEngineTest {
         assertTrue(SuggestionEngine.isQwertyNeighborSubstitution("hellp", "hello")) // p is next to o
         assertFalse(SuggestionEngine.isQwertyNeighborSubstitution("hellz", "hello")) // z is far from o
     }
+
+    @Test fun nextWordAndSentenceStartAlwaysPredictAcrossLanguages() {
+        // Uncommon word with no bigram still predicts next words when enabled
+        assertEquals(3, engine.nextWordSuggestions("unseenword").size)
+
+        // Non-English language (Malay) also predicts sentence starters & next words
+        val msEngine = SuggestionEngine(
+            listOf("saya", "awak", "kamu", "makan"),
+            locale = java.util.Locale.forLanguageTag("ms")
+        )
+        assertEquals(3, msEngine.sentenceStartSuggestions().size)
+        assertEquals(3, msEngine.nextWordSuggestions("saya").size)
+    }
 }

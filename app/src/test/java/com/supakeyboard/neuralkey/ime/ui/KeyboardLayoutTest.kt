@@ -404,4 +404,25 @@ class KeyboardLayoutTest {
         compose.waitForIdle()
         assertTrue(KeyboardIntent.KeyPress("²") in intents)
     }
+
+    @Test fun passwordFieldDisplaysGoogleInlineAutofillChipsInCommandBar() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val autofillChip = android.widget.TextView(context).apply {
+            text = "user@gmail.com"
+        }
+        compose.setContent {
+            MaterialTheme {
+                KeyboardRootView(
+                    uiState = KeyboardUiState(
+                        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                        isSensitiveField = true
+                    ),
+                    onIntent = {},
+                    inlineAutofillViews = listOf(autofillChip)
+                )
+            }
+        }
+        compose.waitForIdle()
+        assertNotNull(autofillChip.parent)
+    }
 }

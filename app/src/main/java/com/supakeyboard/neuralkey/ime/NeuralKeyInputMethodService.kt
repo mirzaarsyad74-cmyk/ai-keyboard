@@ -1,14 +1,22 @@
 package com.supakeyboard.neuralkey.ime
 
+import android.os.Bundle
 import android.util.Log
+import android.util.Size
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InlineSuggestionsRequest
+import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import android.widget.inline.InlineContentView
+import android.widget.inline.InlinePresentationSpec
+import androidx.autofill.inline.UiVersions
+import androidx.autofill.inline.v1.InlineSuggestionUi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.collectAsState
@@ -38,9 +46,11 @@ import com.supakeyboard.neuralkey.ime.typing.TypingEditor
 import com.supakeyboard.neuralkey.ime.ui.ImeInsetsHost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
  * Core NeuralKey Input Method Service.
@@ -96,6 +106,8 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
     private var inputHost: ImeInsetsHost? = null
     private val floatingBoundsRect = android.graphics.Rect()
     private var lastSpaceTapMs = 0L
+    private val _inlineAutofillViews = MutableStateFlow<List<InlineContentView>>(emptyList())
+    private var inlineRequestGen = 0L
 
     private class ConnectionEditor(private val ic: InputConnection) : TypingEditor {
         override fun beforeCursor(limit: Int) = ic.getTextBeforeCursor(limit, 0)?.toString().orEmpty()
@@ -157,9 +169,11 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
                         )
                     ) {
                         val state by uiState.collectAsState()
+                        val inlineViews by _inlineAutofillViews.collectAsState()
                         com.supakeyboard.neuralkey.ime.ui.KeyboardRootView(
                             uiState = state,
                             onIntent = ::processIntent,
+                            inlineAutofillViews = inlineViews,
                             onFloatingBoundsChanged = { rect ->
                                 if (floatingBoundsRect != rect) {
                                     floatingBoundsRect.set(rect)
@@ -197,6 +211,8 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
         super.onStartInput(info, restarting)
         inputActive = true
+        inlineRequestGen++
+        _inlineAutofillViews.value = emptyList()
         typing.reset()
         suggestionJob?.cancel()
         viewModel.onAppSwitch(info?.packageName)
@@ -218,6 +234,45 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
         refreshAutoCapitalizeState()
     }
 
+    override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest? {
+        val density = resources.displayMetrics.density
+        val minW = (96f * density).roundToInt()
+        val minH = (32f * density).roundToInt()
+        val maxW = (320f * density).roundToInt()
+        val maxH = (40f * density).roundToInt()
+        val stylesBundle = UiVersions.newStylesBuilder()
+            .addStyle(InlineSuggestionUi.newStyleBuilder().build())
+            .build()
+        val spec = InlinePresentationSpec.Builder(Size(minW, minH), Size(maxW, maxH))
+            .setStyle(stylesBundle)
+            .build()
+        return InlineSuggestionsRequest.Builder(listOf(spec))
+            .setMaxSuggestionCount(5)
+            .build()
+    }
+
+    override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
+        val suggestions = response.inlineSuggestions
+        val gen = inlineRequestGen
+        _inlineAutofillViews.value = emptyList()
+        if (suggestions.isEmpty()) return false
+        val density = resources.displayMetrics.density
+        val chipSize = Size(ViewGroup.LayoutParams.WRAP_CONTENT, (36f * density).roundToInt())
+        val mainExecutor = androidx.core.content.ContextCompat.getMainExecutor(this)
+        suggestions.take(5).forEach { suggestion ->
+            runCatching {
+                suggestion.inflate(this, chipSize, mainExecutor) { contentView ->
+                    if (contentView != null && gen == inlineRequestGen) {
+                        _inlineAutofillViews.value = _inlineAutofillViews.value + contentView
+                    }
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "Failed to inflate inline autofill suggestion", err)
+            }
+        }
+        return true
+    }
+
     override fun onDestroy() {
         inputHost = null
         super.onDestroy()
@@ -233,6 +288,8 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
 
     override fun onFinishInput() {
         inputActive = false
+        inlineRequestGen++
+        _inlineAutofillViews.value = emptyList()
         suggestionJob?.cancel()
         typing.reset()
         viewModel.cancelAIStreaming()
@@ -919,34 +976,33 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
         val engine = activeSuggestionEngine()
         val secondaryEngine = secondarySuggestionEngine()
         if (word == null) {
-            val beforeCursor = editor.beforeCursor(3)
-            val atSentenceStart = beforeCursor.isEmpty() || beforeCursor.trimEnd().let { trimmed ->
-                trimmed.isEmpty() || trimmed.last() in ".!?\n"
+            if (!state.nextWordPredictionEnabled || (engine == null && secondaryEngine == null)) {
+                viewModel.updateSuggestions(emptyList())
+                return
             }
-            if (state.nextWordPredictionEnabled && prevWord == null && atSentenceStart && engine != null) {
-                viewModel.updateSuggestions(engine.sentenceStartSuggestions())
-            } else if (state.nextWordPredictionEnabled && prevWord != null && editor.beforeCursor(1) == " " && engine != null) {
-                suggestionJob = lifecycleScope.launch {
-                    val nextWords = withContext(Dispatchers.Default) {
-                        val secMatchesPrev = secondaryEngine?.containsWord(prevWord) == true && !engine.containsWord(prevWord)
-                        val primaryNext = engine.nextWordSuggestions(prevWord)
-                        val secondaryNext = secondaryEngine?.nextWordSuggestions(prevWord).orEmpty()
-                        if (secMatchesPrev) {
-                            (secondaryNext + primaryNext).distinct().take(3)
-                        } else {
-                            (primaryNext.take(2) + secondaryNext.take(2) + primaryNext.drop(2)).distinct().take(3)
-                        }
-                    }
-                    val latest = viewModel.uiState.value
-                    if (inputActive && latest.suggestionsEnabled && currentInputConnection === ic &&
-                        typing.currentWord(ConnectionEditor(ic)) == null
-                    ) {
-                        viewModel.updateSuggestions(nextWords)
-                    }
+            val beforeCursor = editor.beforeCursor(4)
+            val afterWhitespace = beforeCursor.lastOrNull()?.isWhitespace() == true
+            val predictions = if (prevWord != null && afterWhitespace) {
+                val secMatchesPrev = secondaryEngine?.containsWord(prevWord) == true && engine?.containsWord(prevWord) != true
+                val primaryNext = engine?.nextWordSuggestions(prevWord).orEmpty()
+                val secondaryNext = secondaryEngine?.nextWordSuggestions(prevWord).orEmpty()
+                val merged = if (secMatchesPrev) {
+                    (secondaryNext + primaryNext).distinct().take(3)
+                } else {
+                    (primaryNext.take(2) + secondaryNext.take(2) + primaryNext.drop(2)).distinct().take(3)
+                }
+                merged.ifEmpty {
+                    (engine?.sentenceStartSuggestions().orEmpty() + secondaryEngine?.sentenceStartSuggestions().orEmpty())
+                        .distinct()
+                        .take(3)
                 }
             } else {
-                viewModel.updateSuggestions(emptyList())
+                val primaryStart = engine?.sentenceStartSuggestions().orEmpty()
+                val secondaryStart = secondaryEngine?.sentenceStartSuggestions().orEmpty()
+                if (secondaryStart.isEmpty()) primaryStart
+                else (primaryStart.take(2) + secondaryStart.take(1) + primaryStart.drop(2)).distinct().take(3)
             }
+            viewModel.updateSuggestions(predictions)
             return
         }
         // Typing a word means the user moved on: retire the "paste image" chip so suggestions return.

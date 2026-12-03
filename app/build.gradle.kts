@@ -14,8 +14,8 @@ android {
         applicationId = "com.supakeyboard.neuralkey"
         minSdk = 30
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.4.1"
+        versionCode = 8
+        versionName = "1.4.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -131,4 +131,7 @@ dependencies {
 
     // Encrypted Security Storage
     implementation(libs.androidx.security.crypto)
+
+    // Inline Autofill for Google Password Manager / login chips
+    implementation(libs.androidx.autofill)
 }

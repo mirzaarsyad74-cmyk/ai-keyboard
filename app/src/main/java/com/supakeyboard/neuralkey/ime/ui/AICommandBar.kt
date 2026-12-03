@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.supakeyboard.neuralkey.ime.mvi.KeyboardIntent
 import com.supakeyboard.neuralkey.ime.mvi.KeyboardUiState
 import com.supakeyboard.neuralkey.ime.theme.KeyboardTheme
@@ -51,7 +52,8 @@ fun AICommandBar(
     onIntent: (KeyboardIntent) -> Unit,
     modifier: Modifier = Modifier,
     theme: KeyboardTheme = uiState.currentTheme,
-    isFoldablePosture: Boolean = false
+    isFoldablePosture: Boolean = false,
+    inlineAutofillViews: List<android.view.View> = emptyList()
 ) {
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val showSuggestions = uiState.suggestionsEnabled && !uiState.isSensitiveField &&
@@ -90,7 +92,28 @@ fun AICommandBar(
             )
         }
 
-        if (pendingImage != null && !uiState.isSensitiveField) {
+        if (inlineAutofillViews.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                inlineAutofillViews.forEach { autofillView ->
+                    androidx.compose.runtime.key(autofillView) {
+                        AndroidView(
+                            factory = {
+                                (autofillView.parent as? android.view.ViewGroup)?.removeView(autofillView)
+                                autofillView
+                            },
+                            modifier = Modifier.height(36.dp)
+                        )
+                    }
+                }
+            }
+        } else if (pendingImage != null && !uiState.isSensitiveField) {
             PendingImageChip(
                 item = pendingImage,
                 theme = theme,

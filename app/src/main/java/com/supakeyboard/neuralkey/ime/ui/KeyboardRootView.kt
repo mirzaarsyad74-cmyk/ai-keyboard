@@ -88,7 +88,8 @@ fun KeyboardRootView(
     uiState: KeyboardUiState,
     onIntent: (KeyboardIntent) -> Unit,
     modifier: Modifier = Modifier,
-    onFloatingBoundsChanged: ((android.graphics.Rect) -> Unit)? = null
+    onFloatingBoundsChanged: ((android.graphics.Rect) -> Unit)? = null,
+    inlineAutofillViews: List<android.view.View> = emptyList()
 ) {
     val context = LocalContext.current
     val isSystemDark = isSystemInDarkTheme()
@@ -218,7 +219,8 @@ fun KeyboardRootView(
                     totalPanelHeight = totalPanelHeight,
                     isSplitActive = isSplitActive,
                     activeOneHanded = OneHandedMode.OFF,
-                    onIntent = onIntent
+                    onIntent = onIntent,
+                    inlineAutofillViews = inlineAutofillViews
                 )
 
                 // Gboard-style floating drag handle + dock-back button
@@ -296,7 +298,8 @@ fun KeyboardRootView(
                 totalPanelHeight = totalPanelHeight,
                 isSplitActive = isSplitActive,
                 activeOneHanded = activeOneHanded,
-                onIntent = onIntent
+                onIntent = onIntent,
+                inlineAutofillViews = inlineAutofillViews
             )
         }
     }
@@ -311,7 +314,8 @@ private fun KeyboardContentBody(
     totalPanelHeight: androidx.compose.ui.unit.Dp,
     isSplitActive: Boolean,
     activeOneHanded: OneHandedMode,
-    onIntent: (KeyboardIntent) -> Unit
+    onIntent: (KeyboardIntent) -> Unit,
+    inlineAutofillViews: List<android.view.View> = emptyList()
 ) {
     when (uiState.mode) {
         is KeyboardMode.TypingMode -> {
@@ -319,7 +323,8 @@ private fun KeyboardContentBody(
                 uiState = uiState,
                 theme = resolvedTheme,
                 onIntent = onIntent,
-                isFoldablePosture = posture == DeviceKeyboardPosture.FOLDABLE_UNFOLDED
+                isFoldablePosture = posture == DeviceKeyboardPosture.FOLDABLE_UNFOLDED,
+                inlineAutofillViews = inlineAutofillViews
             )
 
             Row(

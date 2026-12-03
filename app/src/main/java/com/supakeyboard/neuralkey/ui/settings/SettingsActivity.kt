@@ -775,6 +775,28 @@ private fun HomeSetupTab(
                         onRefreshImeStatus()
                     }
                 )
+                Spacer(modifier = Modifier.height(10.dp))
+                val autofillEnabled = remember {
+                    runCatching {
+                        context.getSystemService(android.view.autofill.AutofillManager::class.java)
+                            ?.hasEnabledAutofillServices() == true
+                    }.getOrDefault(false)
+                }
+                WizardStepItem(
+                    stepNumber = 3,
+                    title = "Google Password & Login Autofill (inline chips)",
+                    isCompleted = autofillEnabled,
+                    actionLabel = "Configure",
+                    onAction = {
+                        val autofillIntent = Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
+                            data = Uri.parse("package:${context.packageName}")
+                        }
+                        runCatching { context.startActivity(autofillIntent) }
+                            .onFailure {
+                                runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                            }
+                    }
+                )
             }
         }
 

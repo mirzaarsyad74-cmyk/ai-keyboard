@@ -131,6 +131,16 @@ class TypingControllerTest {
         assertEquals("receive ", typoEditor.text)
     }
 
+    @Test fun choosingPredictedNextWordWorksAfterPunctuationAndNewline() {
+        val editorAfterPeriod = Editor("Hello. ")
+        assertTrue(controller.choose(editorAfterPeriod, "Thanks", listOf("I", "The", "Thanks")))
+        assertEquals("Hello. Thanks ", editorAfterPeriod.text)
+
+        val editorAfterNewline = Editor("Hi\n")
+        assertTrue(controller.choose(editorAfterNewline, "I", listOf("I", "The", "Thanks")))
+        assertEquals("Hi\nI ", editorAfterNewline.text)
+    }
+
     private class Editor(var text: String) : TypingEditor {
         var cursor = text.length
         var selectionStart: Int? = null

@@ -124,9 +124,10 @@ class TypingController(
             }
             return true
         }
-        // Support selecting a next-word prediction directly after a space
+        // Support selecting a next-word prediction directly after whitespace
         val after = editor.afterCursor(1).firstOrNull()
-        val atWordBoundaryAfterSpace = editor.beforeCursor(1) == " " &&
+        val beforeLast = editor.beforeCursor(1).firstOrNull()
+        val atWordBoundaryAfterSpace = beforeLast?.isWhitespace() == true &&
             prev != null && (after == null || after.isWhitespace())
         if (atWordBoundaryAfterSpace) {
             undo = null
@@ -134,14 +135,15 @@ class TypingController(
             if (learnMemory) targetEngine?.recordWord(suggestion, prev)
             return true
         }
-        // Support selecting a sentence-starter suggestion in an empty field or after a line break
+        // Support selecting a sentence-starter / predicted suggestion at start or after punctuation
         val before = editor.beforeCursor(8)
-        val atFieldStart = prev == null && (after == null || after.isWhitespace()) &&
-            (before.isEmpty() || (before.isNotEmpty() && before.all { it.isWhitespace() }))
-        if (atFieldStart) {
+        val atSentenceOrBoundary = (after == null || after.isWhitespace()) &&
+            (before.isEmpty() || before.last().isWhitespace() || before.last() in ".!?,;:")
+        if (atSentenceOrBoundary) {
             undo = null
-            editor.commit(suggestion + " ")
-            if (learnMemory) targetEngine?.recordWord(suggestion, null)
+            val needsSpace = before.isNotEmpty() && before.last() in ".!?,;:"
+            editor.commit((if (needsSpace) " " else "") + suggestion + " ")
+            if (learnMemory) targetEngine?.recordWord(suggestion, prev)
             return true
         }
         return false

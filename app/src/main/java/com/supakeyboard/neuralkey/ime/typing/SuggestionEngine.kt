@@ -31,6 +31,7 @@ class SuggestionEngine(
     private val base: HashMap<String, Int>
     private val sortedWords: Array<String>
     private val sortedScores: IntArray
+    private val fallbackCommonWords: List<String>
 
     init {
         val map = HashMap<String, Int>(model.scores.size + dictionary.size)
@@ -56,6 +57,30 @@ class SuggestionEngine(
         sortedWords = keys
         sortedScores = IntArray(keys.size) { map.getValue(keys[it]) }
         base = map
+        fallbackCommonWords = buildList {
+            if (model.scores.isNotEmpty()) {
+                model.scores.entries
+                    .sortedByDescending { it.value }
+                    .asSequence()
+                    .map { it.key }
+                    .filter { it.length >= 2 && isPlain(it, allowUnicode = !isEnglish) }
+                    .take(12)
+                    .forEach { add(it) }
+            }
+            if (size < 6) {
+                dictionary.asSequence()
+                    .map { normalize(it) }
+                    .filter { it.length >= 2 && isPlain(it, allowUnicode = !isEnglish) }
+                    .take(12)
+                    .forEach { if (it !in this) add(it) }
+            }
+            if (isEnglish) {
+                SENTENCE_STARTERS.forEach { starter ->
+                    val lower = starter.lowercase(Locale.ROOT)
+                    if (lower !in this && size < 12) add(lower)
+                }
+            }
+        }
     }
 
     // On-device Key Memory (user-typed frequency & contextual next-word bigrams)
@@ -160,7 +185,7 @@ class SuggestionEngine(
             .filter { it != prev && it.length >= 2 }
             .take(3)
 
-        return (learned + builtin + personal)
+        return (learned + builtin + personal + fallbackCommonWords)
             .filter { it != prev }
             .distinct()
             .take(3)
@@ -168,8 +193,11 @@ class SuggestionEngine(
     }
 
     /** Suggestions shown at the start of a field or sentence, when there is no previous word. */
-    fun sentenceStartSuggestions(): List<String> =
-        if (nextWordPredictionEnabled && isEnglish) SENTENCE_STARTERS.take(3) else emptyList()
+    fun sentenceStartSuggestions(): List<String> = when {
+        !nextWordPredictionEnabled -> emptyList()
+        isEnglish -> SENTENCE_STARTERS.take(3)
+        else -> fallbackCommonWords.take(3).map { display(it) }
+    }
 
     /**
      * Returns up to 3 suggestions: the exact typed token first (so names and custom terms stay
