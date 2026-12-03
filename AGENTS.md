@@ -10,4 +10,5 @@
   1. Increment `versionCode` (+1) and `versionName` (e.g., `1.4.0` → `1.4.1`) in `app/build.gradle.kts`.
   2. Update the version tag, APK artifact name, and notes path in `.github/workflows/android.yml` to match `v<versionName>`.
   3. Add release notes at `docs/releases/v<versionName>.md` (referenced by `--notes-file` in the `publish` workflow job).
+- **Signing consistency:** `app/build.gradle.kts` pins `signingConfigs.debug` to `app/debug.keystore` so local builds and GitHub Actions CI builds produce identically signed APKs and never trigger a package-conflict error on update.
 - Done when `app/build.gradle.kts`, `.github/workflows/android.yml`, and `docs/releases/v<versionName>.md` share the exact new version and unit tests pass.
