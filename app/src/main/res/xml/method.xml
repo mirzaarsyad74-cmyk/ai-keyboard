@@ -8,4 +8,37 @@
         android:imeSubtypeLocale="en_US"
         android:imeSubtypeMode="keyboard"
         android:isAsciiCapable="true" />
+    <subtype
+        android:label="Bahasa Melayu"
+        android:imeSubtypeLocale="ms_MY"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true" />
+    <subtype
+        android:label="Bahasa Indonesia"
+        android:imeSubtypeLocale="id_ID"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true" />
+    <subtype
+        android:label="Español"
+        android:imeSubtypeLocale="es_ES"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true" />
+    <subtype
+        android:label="Français"
+        android:imeSubtypeLocale="fr_FR"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true" />
+    <subtype
+        android:label="Deutsch"
+        android:imeSubtypeLocale="de_DE"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true" />
+    <subtype
+        android:label="العربية"
+        android:imeSubtypeLocale="ar"
+        android:imeSubtypeMode="keyboard" />
+    <subtype
+        android:label="Русский"
+        android:imeSubtypeLocale="ru_RU"
+        android:imeSubtypeMode="keyboard" />
 </input-method>

@@ -5,13 +5,32 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.supakeyboard.neuralkey.data.network.GeminiApiClient
 import com.supakeyboard.neuralkey.ime.mvi.OneHandedMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+
+enum class AiProvider {
+    GEMINI_DIRECT,
+    OPENROUTER
+}
+
+enum class KeyboardHeightPreset(val label: String, val multiplier: Float) {
+    COMPACT("Compact", 0.86f),
+    NORMAL("Normal", 1.0f),
+    TALL("Tall", 1.14f);
+
+    fun next(): KeyboardHeightPreset = when (this) {
+        COMPACT -> NORMAL
+        NORMAL -> TALL
+        TALL -> COMPACT
+    }
+}
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "neuralkey_keyboard_preferences")
 
@@ -22,6 +41,39 @@ class KeyboardPreferences(private val context: Context) {
     val activeModelId: Flow<String> = dataStore.data.map { preferences ->
         preferences[KEY_ACTIVE_MODEL_ID] ?: DEFAULT_ACTIVE_MODEL
     }
+
+    val aiProvider: Flow<AiProvider> = dataStore.data.map { preferences ->
+        val raw = preferences[KEY_AI_PROVIDER] ?: AiProvider.GEMINI_DIRECT.name
+        runCatching { AiProvider.valueOf(raw) }.getOrDefault(AiProvider.GEMINI_DIRECT)
+    }
+
+    val geminiModelId: Flow<String> = dataStore.data.map { preferences ->
+        preferences[KEY_GEMINI_MODEL_ID] ?: GeminiApiClient.DEFAULT_MODEL_ID
+    }
+
+    val showNumberRow: Flow<Boolean> = dataStore.data.map { it[KEY_SHOW_NUMBER_ROW] ?: false }
+    val showEmojiKey: Flow<Boolean> = dataStore.data.map { it[KEY_SHOW_EMOJI_KEY] ?: true }
+    val autoCapitalizeEnabled: Flow<Boolean> = dataStore.data.map { it[KEY_AUTO_CAPITALIZE] ?: true }
+    val showKeyBorders: Flow<Boolean> = dataStore.data.map { it[KEY_SHOW_KEY_BORDERS] ?: true }
+    val showKeyPreviewPopup: Flow<Boolean> = dataStore.data.map { it[KEY_SHOW_KEY_PREVIEW] ?: true }
+    val keyboardHeightPreset: Flow<KeyboardHeightPreset> = dataStore.data.map { prefs ->
+        val raw = prefs[KEY_KEYBOARD_HEIGHT] ?: KeyboardHeightPreset.NORMAL.name
+        runCatching { KeyboardHeightPreset.valueOf(raw) }.getOrDefault(KeyboardHeightPreset.NORMAL)
+    }
+    val keyboardHeightScale: Flow<Float> = dataStore.data.map { prefs ->
+        (prefs[KEY_HEIGHT_SCALE] ?: 1.0f).coerceIn(0.75f, 1.50f)
+    }
+    val isFloatingMode: Flow<Boolean> = dataStore.data.map { it[KEY_FLOATING_MODE] ?: false }
+    val floatingOffsetX: Flow<Float> = dataStore.data.map { it[KEY_FLOATING_X] ?: -1f }
+    val floatingOffsetY: Flow<Float> = dataStore.data.map { it[KEY_FLOATING_Y] ?: -1f }
+    val forceSplitKeyboard: Flow<Boolean> = dataStore.data.map { it[KEY_FORCE_SPLIT] ?: false }
+    val doubleSpacePeriodEnabled: Flow<Boolean> = dataStore.data.map { it[KEY_DOUBLE_SPACE_PERIOD] ?: true }
+    val activeLanguageCode: Flow<String> = dataStore.data.map { it[KEY_ACTIVE_LANGUAGE] ?: "en" }
+    val enabledLanguageCodes: Flow<Set<String>> = dataStore.data.map { prefs ->
+        val raw = prefs[KEY_ENABLED_LANGUAGES] ?: setOf("en")
+        if (raw.isEmpty()) setOf("en") else raw
+    }
+    val bilingualSuggestionsEnabled: Flow<Boolean> = dataStore.data.map { it[KEY_BILINGUAL_SUGGESTIONS] ?: true }
 
     val pinnedModelIds: Flow<Set<String>> = dataStore.data.map { preferences ->
         preferences[KEY_PINNED_MODEL_IDS] ?: DEFAULT_PINNED_MODELS
@@ -82,6 +134,40 @@ class KeyboardPreferences(private val context: Context) {
     suspend fun setLiveTranscriptEnabled(enabled: Boolean) { dataStore.edit { it[KEY_LIVE_TRANSCRIPT] = enabled } }
     suspend fun setScreenshotPasteEnabled(enabled: Boolean) { dataStore.edit { it[KEY_SCREENSHOT_PASTE] = enabled } }
     suspend fun setOneHandedMode(mode: OneHandedMode) { dataStore.edit { it[KEY_ONE_HANDED_MODE] = mode.name } }
+    suspend fun setAiProvider(provider: AiProvider) { dataStore.edit { it[KEY_AI_PROVIDER] = provider.name } }
+    suspend fun setGeminiModelId(modelId: String) { dataStore.edit { it[KEY_GEMINI_MODEL_ID] = modelId } }
+    suspend fun setShowNumberRow(show: Boolean) { dataStore.edit { it[KEY_SHOW_NUMBER_ROW] = show } }
+    suspend fun setShowEmojiKey(show: Boolean) { dataStore.edit { it[KEY_SHOW_EMOJI_KEY] = show } }
+    suspend fun setAutoCapitalizeEnabled(enabled: Boolean) { dataStore.edit { it[KEY_AUTO_CAPITALIZE] = enabled } }
+    suspend fun setShowKeyBorders(show: Boolean) { dataStore.edit { it[KEY_SHOW_KEY_BORDERS] = show } }
+    suspend fun setShowKeyPreviewPopup(show: Boolean) { dataStore.edit { it[KEY_SHOW_KEY_PREVIEW] = show } }
+    suspend fun setKeyboardHeightPreset(preset: KeyboardHeightPreset) { dataStore.edit { it[KEY_KEYBOARD_HEIGHT] = preset.name } }
+    suspend fun setKeyboardHeightScale(scale: Float) {
+        dataStore.edit { it[KEY_HEIGHT_SCALE] = scale.coerceIn(0.75f, 1.50f) }
+    }
+    suspend fun setFloatingMode(enabled: Boolean) { dataStore.edit { it[KEY_FLOATING_MODE] = enabled } }
+    suspend fun setFloatingPosition(x: Float, y: Float) {
+        dataStore.edit {
+            it[KEY_FLOATING_X] = x
+            it[KEY_FLOATING_Y] = y
+        }
+    }
+    suspend fun setForceSplitKeyboard(enabled: Boolean) { dataStore.edit { it[KEY_FORCE_SPLIT] = enabled } }
+    suspend fun setDoubleSpacePeriodEnabled(enabled: Boolean) { dataStore.edit { it[KEY_DOUBLE_SPACE_PERIOD] = enabled } }
+    suspend fun setActiveLanguageCode(code: String) { dataStore.edit { it[KEY_ACTIVE_LANGUAGE] = code } }
+    suspend fun setEnabledLanguageCodes(codes: Set<String>) {
+        val safe = if (codes.isEmpty()) setOf("en") else codes + "en"
+        dataStore.edit { it[KEY_ENABLED_LANGUAGES] = safe }
+    }
+    suspend fun toggleEnabledLanguage(code: String) {
+        if (code == "en") return // English always stays available as base
+        dataStore.edit { prefs ->
+            val current = prefs[KEY_ENABLED_LANGUAGES] ?: setOf("en")
+            val next = if (code in current) current - code else current + code
+            prefs[KEY_ENABLED_LANGUAGES] = next + "en"
+        }
+    }
+    suspend fun setBilingualSuggestionsEnabled(enabled: Boolean) { dataStore.edit { it[KEY_BILINGUAL_SUGGESTIONS] = enabled } }
 
     val selectedVoiceModelId: Flow<String> = dataStore.data.map { preferences ->
         preferences[KEY_VOICE_MODEL_ID] ?: DEFAULT_VOICE_MODEL_ID
@@ -177,6 +263,23 @@ class KeyboardPreferences(private val context: Context) {
         private val KEY_LIVE_TRANSCRIPT = booleanPreferencesKey("live_transcript_enabled")
         private val KEY_SCREENSHOT_PASTE = booleanPreferencesKey("screenshot_paste_enabled")
         private val KEY_ONE_HANDED_MODE = stringPreferencesKey("one_handed_mode")
+        private val KEY_AI_PROVIDER = stringPreferencesKey("ai_provider")
+        private val KEY_GEMINI_MODEL_ID = stringPreferencesKey("gemini_model_id")
+        private val KEY_SHOW_NUMBER_ROW = booleanPreferencesKey("show_number_row")
+        private val KEY_SHOW_EMOJI_KEY = booleanPreferencesKey("show_emoji_key")
+        private val KEY_AUTO_CAPITALIZE = booleanPreferencesKey("auto_capitalize_enabled")
+        private val KEY_SHOW_KEY_BORDERS = booleanPreferencesKey("show_key_borders")
+        private val KEY_SHOW_KEY_PREVIEW = booleanPreferencesKey("show_key_preview_popup")
+        private val KEY_KEYBOARD_HEIGHT = stringPreferencesKey("keyboard_height_preset")
+        private val KEY_HEIGHT_SCALE = floatPreferencesKey("keyboard_height_scale")
+        private val KEY_FLOATING_MODE = booleanPreferencesKey("is_floating_mode")
+        private val KEY_FLOATING_X = floatPreferencesKey("floating_offset_x")
+        private val KEY_FLOATING_Y = floatPreferencesKey("floating_offset_y")
+        private val KEY_FORCE_SPLIT = booleanPreferencesKey("force_split_keyboard")
+        private val KEY_DOUBLE_SPACE_PERIOD = booleanPreferencesKey("double_space_period_enabled")
+        private val KEY_ACTIVE_LANGUAGE = stringPreferencesKey("active_language_code")
+        private val KEY_ENABLED_LANGUAGES = stringSetPreferencesKey("enabled_language_codes")
+        private val KEY_BILINGUAL_SUGGESTIONS = booleanPreferencesKey("bilingual_suggestions_enabled")
 
         const val DEFAULT_ACTIVE_MODEL = "google/gemini-2.5-flash"
         const val DEFAULT_VOICE_MODEL_ID = "elevenlabs/scribe-v2"

@@ -124,7 +124,7 @@ fun AIPromptSelectionPanel(
                 )
                 Text(
                     text = "AI Studio",
-                    color = Color.White,
+                    color = theme.keyTextColor,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -300,7 +300,7 @@ fun AIPromptSelectionPanel(
                 value = customPromptInput,
                 onValueChange = { customPromptInput = it },
                 textStyle = TextStyle(
-                    color = Color.White,
+                    color = theme.keyTextColor,
                     fontSize = 12.sp
                 ),
                 cursorBrush = SolidColor(theme.accentPrimary),
@@ -364,7 +364,7 @@ private fun FuturisticPowerPill(
             text = label,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            color = theme.keyTextColor,
             maxLines = 1,
             softWrap = false
         )
@@ -401,14 +401,14 @@ private fun PromptCard(
                 text = prompt.title,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = theme.keyTextColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
                 fontSize = 10.sp,
-                color = Color(0xFF94A3B8),
+                color = theme.keySecondaryTextColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

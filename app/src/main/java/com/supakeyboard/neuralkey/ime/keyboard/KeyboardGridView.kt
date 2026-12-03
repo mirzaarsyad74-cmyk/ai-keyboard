@@ -1,22 +1,35 @@
 package com.supakeyboard.neuralkey.ime.keyboard
 
 import android.view.inputmethod.EditorInfo
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -24,13 +37,20 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.supakeyboard.neuralkey.ime.mvi.KeyboardIntent
 import com.supakeyboard.neuralkey.ime.mvi.KeyboardUiState
+import com.supakeyboard.neuralkey.ime.theme.KeyboardTheme
+import kotlin.math.roundToInt
 
 /** Minimum number of keys a swipe must cross to be decoded as a glide word instead of a tap or slide. */
 private const val MIN_GLIDE_KEYS = 3
@@ -41,26 +61,49 @@ fun KeyboardGridView(
     onIntent: (KeyboardIntent) -> Unit,
     modifier: Modifier = Modifier,
     inputType: Int = EditorInfo.IME_NULL,
-    theme: com.supakeyboard.neuralkey.ime.theme.KeyboardTheme = uiState.currentTheme,
+    theme: KeyboardTheme = uiState.currentTheme,
     isSplitLayout: Boolean = false
 ) {
     val isNumericField = inputType and EditorInfo.TYPE_MASK_CLASS == EditorInfo.TYPE_CLASS_NUMBER
     val isPhoneField = inputType and EditorInfo.TYPE_MASK_CLASS == EditorInfo.TYPE_CLASS_PHONE
+
+    val activeLangSpec = remember(uiState.activeLanguageCode) {
+        com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog.find(uiState.activeLanguageCode)
+    }
+
+    val baseLetterRows = remember(uiState.showNumberRow, uiState.showEmojiKey, activeLangSpec.code) {
+        val scriptRows = KeyboardLayouts.forScript(activeLangSpec.layout)
+        val rows = scriptRows.mapIndexed { idx, row ->
+            if (idx == scriptRows.lastIndex && !uiState.showEmojiKey) {
+                row.map { key ->
+                    if (key.type == KeyType.EMOJI) KeyDefinition(",", type = KeyType.COMMA, weight = 0.9f) else key
+                }
+            } else {
+                row
+            }
+        }
+        if (uiState.showNumberRow) listOf(KeyboardLayouts.numberRow) + rows else rows
+    }
 
     val activeLayout = when {
         isPhoneField -> KeyboardLayouts.phoneKeypad
         isNumericField && !uiState.isSymbols -> KeyboardLayouts.numericKeypad
         isNumericField && !uiState.isSymbolsPage2 -> KeyboardLayouts.symbolsRowsPage1
         isNumericField -> KeyboardLayouts.symbolsRowsPage2
-        !uiState.isSymbols -> KeyboardLayouts.qwertyRows
+        !uiState.isSymbols -> baseLetterRows
         !uiState.isSymbolsPage2 -> KeyboardLayouts.symbolsRowsPage1
         else -> KeyboardLayouts.symbolsRowsPage2
     }
 
     var gridRootPosition by remember { mutableStateOf(Offset.Zero) }
+    var gridWidthPx by remember { mutableIntStateOf(0) }
     val characterKeyBounds = remember { mutableStateMapOf<Char, Rect>() }
     val glideTrailPoints = remember { mutableStateListOf<Offset>() }
     val glidedChars = remember { mutableStateListOf<Char>() }
+
+    var activePopup by remember { mutableStateOf<KeyPopupState?>(null) }
+    var selectedLongPressIndex by remember { mutableIntStateOf(0) }
+    val optionSlotWidthPx = with(LocalDensity.current) { 34.dp.toPx() }
 
     val handleGlideUpdate: (Char, Offset) -> Unit = { startChar, rootPos ->
         if (glidedChars.isEmpty()) {
@@ -100,8 +143,6 @@ fun KeyboardGridView(
             }
             onIntent(KeyboardIntent.GlideTypingPath(rawSequence))
         } else {
-            // Not a glide: the finger only rolled or slid onto a neighbouring key. Commit the key
-            // currently under the finger (Gboard-style), so a drifting tap never turns into a random word.
             path.lastOrNull()?.let { ch ->
                 val typed = if (uiState.isShifted || uiState.isCapsLocked) ch.uppercaseChar() else ch
                 onIntent(KeyboardIntent.KeyPress(typed.toString()))
@@ -115,106 +156,167 @@ fun KeyboardGridView(
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Column(
+        Box(
             modifier = modifier
-                .fillMaxWidth()
-                .fillMaxHeight()
-                .padding(horizontal = 2.dp, vertical = 2.dp)
+                .fillMaxSize()
                 .onGloballyPositioned { coords ->
                     gridRootPosition = coords.positionInRoot()
+                    gridWidthPx = coords.size.width
                 }
-                .drawWithContent {
-                    drawContent()
-                    if (glideTrailPoints.size >= 2 && glidedChars.size >= 2) {
-                        val trailPath = Path().apply {
-                            moveTo(glideTrailPoints.first().x, glideTrailPoints.first().y)
-                            for (i in 1 until glideTrailPoints.size) {
-                                val prev = glideTrailPoints[i - 1]
-                                val curr = glideTrailPoints[i]
-                                quadraticTo(
-                                    prev.x,
-                                    prev.y,
-                                    (prev.x + curr.x) / 2f,
-                                    (prev.y + curr.y) / 2f
-                                )
-                            }
-                            lineTo(glideTrailPoints.last().x, glideTrailPoints.last().y)
-                        }
-                        // Outer neon halo
-                        drawPath(
-                            path = trailPath,
-                            color = theme.accentPrimary.copy(alpha = 0.28f),
-                            style = Stroke(
-                                width = 16.dp.toPx(),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round
-                            )
-                        )
-                        // Mid neon energy beam
-                        drawPath(
-                            path = trailPath,
-                            color = theme.accentSecondary.copy(alpha = 0.65f),
-                            style = Stroke(
-                                width = 8.dp.toPx(),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round
-                            )
-                        )
-                        // Inner bright core
-                        drawPath(
-                            path = trailPath,
-                            color = Color.White.copy(alpha = 0.92f),
-                            style = Stroke(
-                                width = 3.2.dp.toPx(),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round
-                            )
-                        )
-                        // Comet head orb
-                        val head = glideTrailPoints.last()
-                        drawCircle(
-                            color = theme.accentPrimary.copy(alpha = 0.45f),
-                            radius = 10.dp.toPx(),
-                            center = head
-                        )
-                        drawCircle(
-                            color = Color.White,
-                            radius = 4.5.dp.toPx(),
-                            center = head
-                        )
-                    }
-                },
-            verticalArrangement = Arrangement.SpaceEvenly
         ) {
-            activeLayout.forEach { rowKeys ->
-                val displayKeys = if (isSplitLayout && !isPhoneField && !isNumericField) {
-                    buildSplitRow(rowKeys)
-                } else {
-                    rowKeys
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 2.dp, vertical = 2.dp)
+                    .drawWithContent {
+                        drawContent()
+                        if (glideTrailPoints.size >= 2 && glidedChars.size >= 2) {
+                            val trailPath = Path().apply {
+                                moveTo(glideTrailPoints.first().x, glideTrailPoints.first().y)
+                                for (i in 1 until glideTrailPoints.size) {
+                                    val prev = glideTrailPoints[i - 1]
+                                    val curr = glideTrailPoints[i]
+                                    quadraticTo(
+                                        prev.x,
+                                        prev.y,
+                                        (prev.x + curr.x) / 2f,
+                                        (prev.y + curr.y) / 2f
+                                    )
+                                }
+                                lineTo(glideTrailPoints.last().x, glideTrailPoints.last().y)
+                            }
+                            drawPath(
+                                path = trailPath,
+                                color = theme.accentPrimary.copy(alpha = 0.25f),
+                                style = Stroke(
+                                    width = 14.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+                            drawPath(
+                                path = trailPath,
+                                color = theme.accentPrimary.copy(alpha = 0.85f),
+                                style = Stroke(
+                                    width = 5.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+                        }
+                    },
+                verticalArrangement = Arrangement.SpaceEvenly
+            ) {
+                activeLayout.forEach { rowKeys ->
+                    val displayKeys = if (isSplitLayout && !isPhoneField && !isNumericField) {
+                        buildSplitRow(rowKeys)
+                    } else {
+                        rowKeys
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        displayKeys.forEach { key ->
+                            KeyView(
+                                key = key,
+                                isShifted = uiState.isShifted,
+                                isCapsLocked = uiState.isCapsLocked,
+                                hapticEnabled = uiState.hapticEnabled,
+                                hapticIntensity = uiState.hapticIntensity,
+                                activeModelName = uiState.activeModel?.name,
+                                imeAction = uiState.imeAction,
+                                theme = theme,
+                                onIntent = onIntent,
+                                onCharacterKeyBoundsChanged = { ch, rect ->
+                                    characterKeyBounds[ch] = rect
+                                },
+                                onGlideUpdate = handleGlideUpdate,
+                                onGlideFinish = handleGlideFinish,
+                                onGlideCancel = handleGlideCancel,
+                                onKeyPopupStateChanged = { popup ->
+                                    activePopup = popup
+                                    if (popup == null) selectedLongPressIndex = 0
+                                },
+                                onLongPressDragOffsetChanged = { dx ->
+                                    val options = activePopup?.longPressOptions.orEmpty()
+                                    if (options.size > 1) {
+                                        val step = (dx / optionSlotWidthPx).roundToInt()
+                                        selectedLongPressIndex = step.coerceIn(0, options.lastIndex)
+                                    }
+                                },
+                                selectedLongPressIndex = selectedLongPressIndex,
+                                isAiConfigured = uiState.isAiConfigured,
+                                showKeyBorders = uiState.showKeyBorders,
+                                showKeyPreviewPopup = uiState.showKeyPreviewPopup,
+                                spacebarLanguageLabel = activeLangSpec.nativeName
+                            )
+                        }
+                    }
                 }
+            }
+
+            // Gboard-style non-blocking floating key preview / long-press picker overlay
+            activePopup?.let { popup ->
+                val density = LocalDensity.current
+                val options = popup.longPressOptions
+                val isMultiOption = options.size > 1
+                val popupWidthDp = if (isMultiOption) (options.size * 34 + 12).dp else 44.dp
+                val popupHeightDp = 46.dp
+                val popupWidthPx = with(density) { popupWidthDp.toPx() }
+                val popupHeightPx = with(density) { popupHeightDp.toPx() }
+                val gapPx = with(density) { 6.dp.toPx() }
+
+                val localCenterX = popup.keyBoundsInRoot.center.x - gridRootPosition.x
+                val localTopY = popup.keyBoundsInRoot.top - gridRootPosition.y
+                val maxLeft = (gridWidthPx - popupWidthPx).coerceAtLeast(0f)
+                val xPx = (localCenterX - popupWidthPx / 2f).coerceIn(0f, maxLeft)
+                val yPx = (localTopY - popupHeightPx - gapPx).coerceAtLeast(0f)
+
+                val popupShape = RoundedCornerShape(14.dp)
+                val popupBg = if (theme.isDark) Color(0xFF3A3C42) else Color.White
+                val onAccent = if (theme.accentPrimary.luminance() > 0.45f) Color(0xFF101318) else Color.White
+
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    horizontalArrangement = Arrangement.Center
+                        .offset { IntOffset(xPx.roundToInt(), yPx.roundToInt()) }
+                        .width(popupWidthDp)
+                        .height(popupHeightDp)
+                        .shadow(6.dp, popupShape)
+                        .clip(popupShape)
+                        .background(popupBg)
+                        .border(1.dp, theme.keyBorderColor, popupShape)
+                        .padding(horizontal = if (isMultiOption) 6.dp else 0.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    displayKeys.forEach { key ->
-                        KeyView(
-                            key = key,
-                            isShifted = uiState.isShifted,
-                            isCapsLocked = uiState.isCapsLocked,
-                            hapticEnabled = uiState.hapticEnabled,
-                            hapticIntensity = uiState.hapticIntensity,
-                            activeModelName = uiState.activeModel?.name,
-                            imeAction = uiState.imeAction,
-                            theme = theme,
-                            onIntent = onIntent,
-                            onCharacterKeyBoundsChanged = { ch, rect ->
-                                characterKeyBounds[ch] = rect
-                            },
-                            onGlideUpdate = handleGlideUpdate,
-                            onGlideFinish = handleGlideFinish,
-                            onGlideCancel = handleGlideCancel
+                    if (isMultiOption) {
+                        options.forEachIndexed { idx, ch ->
+                            val selected = idx == selectedLongPressIndex
+                            Box(
+                                modifier = Modifier
+                                    .width(34.dp)
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) theme.accentPrimary else Color.Transparent),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = ch,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (selected) onAccent else theme.keyTextColor
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = popup.label,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = theme.keyTextColor
                         )
                     }
                 }

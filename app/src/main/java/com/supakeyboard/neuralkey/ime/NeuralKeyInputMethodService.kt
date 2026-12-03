@@ -30,6 +30,8 @@ import com.supakeyboard.neuralkey.ime.mvi.KeyboardMode
 import com.supakeyboard.neuralkey.ime.mvi.KeyboardUiState
 import com.supakeyboard.neuralkey.ime.mvi.VoiceTransformMode
 import com.supakeyboard.neuralkey.ime.slash.SlashCommandEngine
+import com.supakeyboard.neuralkey.ime.typing.FancyFontEngine
+import com.supakeyboard.neuralkey.ime.typing.FancyFontStyle
 import com.supakeyboard.neuralkey.ime.typing.InputFieldPolicy
 import com.supakeyboard.neuralkey.ime.typing.TypingController
 import com.supakeyboard.neuralkey.ime.typing.TypingEditor
@@ -55,10 +57,22 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
     }
     val uiState: StateFlow<KeyboardUiState> get() = viewModel.uiState
 
-    private val typing = TypingController { (application as NeuralKeyApplication).suggestionEngine }
+    private val typing = TypingController { activeSuggestionEngine() }
+
+    private fun activeSuggestionEngine(): com.supakeyboard.neuralkey.ime.typing.SuggestionEngine? {
+        val app = application as NeuralKeyApplication
+        val code = viewModel.uiState.value.activeLanguageCode
+        return if (code == "en") {
+            app.suggestionEngine ?: app.dictionaryManager.getEngine("en")
+        } else {
+            app.dictionaryManager.getEngine(code) ?: app.suggestionEngine
+        }
+    }
     private var suggestionJob: Job? = null
     private var inputActive = false
     private var inputHost: ImeInsetsHost? = null
+    private val floatingBoundsRect = android.graphics.Rect()
+    private var lastSpaceTapMs = 0L
 
     private class ConnectionEditor(private val ic: InputConnection) : TypingEditor {
         override fun beforeCursor(limit: Int) = ic.getTextBeforeCursor(limit, 0)?.toString().orEmpty()
@@ -86,6 +100,19 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
         inputHost?.refreshInsets()
     }
 
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        if (viewModel.uiState.value.isFloatingMode) {
+            val host = inputHost
+            if (host != null && floatingBoundsRect.width() > 0 && floatingBoundsRect.height() > 0) {
+                outInsets.contentTopInsets = host.height
+                outInsets.visibleTopInsets = host.height
+                outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+                outInsets.touchableRegion.set(floatingBoundsRect)
+            }
+        }
+    }
+
     override fun onCreateInputView(): View {
         val host = ImeInsetsHost(this)
         inputHost = host
@@ -109,7 +136,13 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
                         val state by uiState.collectAsState()
                         com.supakeyboard.neuralkey.ime.ui.KeyboardRootView(
                             uiState = state,
-                            onIntent = ::processIntent
+                            onIntent = ::processIntent,
+                            onFloatingBoundsChanged = { rect ->
+                                if (floatingBoundsRect != rect) {
+                                    floatingBoundsRect.set(rect)
+                                    inputHost?.post { inputHost?.requestLayout() }
+                                }
+                            }
                         )
                     }
                 }
@@ -130,7 +163,7 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
             val padding = (16 * resources.displayMetrics.density).toInt()
             setPadding(padding, padding, padding, padding)
             addView(android.widget.TextView(context).apply {
-                text = "NeuralKey AI Keyboard\n\nFailed to initialize. Please restart the app."
+                text = "Ai Keyboard\n\nFailed to initialize. Please restart the app."
                 setTextColor(android.graphics.Color.WHITE)
                 textSize = 16f
                 gravity = android.view.Gravity.CENTER
@@ -155,9 +188,11 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
         super.onStartInputView(info, restarting)
         inputHost?.refreshInsets()
         runCatching { (application as NeuralKeyApplication).clipboardHistoryManager.syncFromSystemClipboard() }
+        viewModel.refreshAiConfiguredStatus()
         viewModel.checkForNewScreenshot()
         viewModel.refreshPendingImage()
         updateDraftAfterEdit()
+        refreshAutoCapitalizeState()
     }
 
     override fun onDestroy() {
@@ -220,10 +255,35 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
 
         when (intent) {
             is KeyboardIntent.KeyPress -> {
+                playKeySoundIfEnabled()
                 currentInputConnection?.let { ic ->
                     val state = viewModel.uiState.value
                     val allowsAssistance = InputFieldPolicy.allowsSuggestions(state.inputType)
                     val editor = ConnectionEditor(ic)
+
+                    // Double-space period (Gboard-style: tap Space twice quickly -> ". ")
+                    if (intent.char == " ") {
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (state.doubleSpacePeriodEnabled && allowsAssistance && !state.isSensitiveField &&
+                            now - lastSpaceTapMs in 1..450
+                        ) {
+                            val beforeTwo = editor.beforeCursor(2)
+                            if (beforeTwo.length == 2 && beforeTwo[1] == ' ' && beforeTwo[0].isLetterOrDigit()) {
+                                lastSpaceTapMs = 0L
+                                typing.reset()
+                                editor.batch {
+                                    editor.deleteBefore(1)
+                                    editor.commit(". ")
+                                }
+                                refreshAutoCapitalizeState()
+                                updateDraftAfterEdit()
+                                return
+                            }
+                        }
+                        lastSpaceTapMs = now
+                    } else {
+                        lastSpaceTapMs = 0L
+                    }
 
                     // Check instant offline slash macro expansion on Space (e.g. /date, /time, /shrug, /calc 12*4)
                     if (intent.char == " " && allowsAssistance && !state.isSensitiveField) {
@@ -241,14 +301,25 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
                         }
                     }
 
+                    val styledText = if (state.activeFontStyle != FancyFontStyle.NORMAL &&
+                        allowsAssistance && !state.isSensitiveField
+                    ) {
+                        FancyFontEngine.transform(intent.char, state.activeFontStyle)
+                    } else {
+                        intent.char
+                    }
+                    val useAutoCorrect = state.autoCorrectionEnabled && allowsAssistance &&
+                        state.activeFontStyle == FancyFontStyle.NORMAL
+
                     typing.type(
                         editor = editor,
-                        text = intent.char,
-                        autoCorrect = state.autoCorrectionEnabled && allowsAssistance,
-                        learnMemory = state.keyMemoryEnabled && allowsAssistance
+                        text = styledText,
+                        autoCorrect = useAutoCorrect,
+                        learnMemory = state.keyMemoryEnabled && allowsAssistance && state.activeFontStyle == FancyFontStyle.NORMAL
                     )
                 }
                 if (intent.char.any { it.isLetter() }) viewModel.characterTyped()
+                if (intent.char == " " || intent.char in ".!?\n") refreshAutoCapitalizeState()
                 updateDraftAfterEdit()
             }
             is KeyboardIntent.GlideTypingPath -> {
@@ -328,8 +399,10 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
                 updateDraftAfterEdit()
             }
             is KeyboardIntent.DeleteBackwards -> {
+                playKeySoundIfEnabled()
                 currentInputConnection?.let { typing.backspace(ConnectionEditor(it)) }
                 updateDraftAfterEdit()
+                refreshAutoCapitalizeState()
             }
             is KeyboardIntent.AcceleratedDelete -> {
                 if (intent.isWordMode) {
@@ -467,6 +540,99 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
                 viewModel.openAIMenu(draft)
             }
             is KeyboardIntent.CloseAIMenu -> viewModel.closeAIMenu()
+            is KeyboardIntent.OpenEmojiPicker -> {
+                if (!viewModel.uiState.value.isSensitiveField) {
+                    viewModel.openEmojiPicker()
+                }
+            }
+            is KeyboardIntent.CloseEmojiPicker -> viewModel.closeEmojiPicker()
+            is KeyboardIntent.CommitEmoji -> {
+                typing.reset()
+                currentInputConnection?.commitText(intent.emoji, 1)
+                viewModel.recordRecentEmoji(intent.emoji)
+                updateDraftAfterEdit()
+            }
+            is KeyboardIntent.OpenToneMenu -> {
+                val draft = extractCurrentDraft()
+                viewModel.openToneMenu(draft)
+            }
+            is KeyboardIntent.CloseToneMenu -> viewModel.closeToneMenu()
+            is KeyboardIntent.QuickFixGrammar -> {
+                val draft = extractCurrentDraft()
+                if (draft.isBlank()) {
+                    toast("Type or paste a message first to fix grammar")
+                } else {
+                    viewModel.quickFixGrammar(draft)
+                }
+            }
+            is KeyboardIntent.OpenSettingsApp -> {
+                val settingsIntent = android.content.Intent(
+                    this,
+                    com.supakeyboard.neuralkey.ui.settings.SettingsActivity::class.java
+                ).apply {
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(settingsIntent)
+            }
+            is KeyboardIntent.OpenQuickSettings -> viewModel.openQuickSettings()
+            is KeyboardIntent.CloseQuickSettings -> viewModel.closeQuickSettings()
+            is KeyboardIntent.OpenQuickThemePicker -> viewModel.openQuickThemePicker()
+            is KeyboardIntent.CloseQuickThemePicker -> viewModel.closeQuickThemePicker()
+            is KeyboardIntent.SelectTheme -> viewModel.selectTheme(intent.themeId)
+            is KeyboardIntent.ToggleAutoCapitalize -> viewModel.toggleAutoCapitalize()
+            is KeyboardIntent.ToggleVibrate -> viewModel.toggleVibrate()
+            is KeyboardIntent.ToggleNumberRow -> viewModel.toggleNumberRow()
+            is KeyboardIntent.ToggleKeyBorders -> viewModel.toggleKeyBorders()
+            is KeyboardIntent.ToggleSuggestions -> viewModel.toggleSuggestions()
+            is KeyboardIntent.ToggleAutoCorrect -> viewModel.toggleAutoCorrect()
+            is KeyboardIntent.ToggleGlideTyping -> viewModel.toggleGlideTyping()
+            is KeyboardIntent.ToggleEmojiKey -> viewModel.toggleEmojiKey()
+            is KeyboardIntent.ToggleSound -> viewModel.toggleSound()
+            is KeyboardIntent.CycleKeyboardHeight -> viewModel.cycleKeyboardHeight()
+            is KeyboardIntent.OpenResizeMode -> viewModel.openResizeMode()
+            is KeyboardIntent.CloseResizeMode -> viewModel.closeResizeMode()
+            is KeyboardIntent.UpdateHeightScale -> viewModel.updateHeightScale(intent.scale)
+            is KeyboardIntent.ResetKeyboardSize -> viewModel.resetKeyboardSize()
+            is KeyboardIntent.ToggleFloatingMode -> viewModel.toggleFloatingMode()
+            is KeyboardIntent.UpdateFloatingPosition -> viewModel.updateFloatingPosition(intent.x, intent.y)
+            is KeyboardIntent.OpenTextEditMode -> viewModel.openTextEditMode()
+            is KeyboardIntent.CloseTextEditMode -> viewModel.closeTextEditMode()
+            is KeyboardIntent.TextEditAction -> handleTextEditCommand(intent.command)
+            is KeyboardIntent.ToggleDoubleSpacePeriod -> viewModel.toggleDoubleSpacePeriod()
+            is KeyboardIntent.ToggleKeyPreviewPopup -> viewModel.toggleKeyPreviewPopup()
+            is KeyboardIntent.ToggleKeyMemory -> viewModel.toggleKeyMemory()
+            is KeyboardIntent.ToggleNextWordPrediction -> viewModel.toggleNextWordPrediction()
+            is KeyboardIntent.OpenFancyFontPanel -> viewModel.openFancyFontPanel()
+            is KeyboardIntent.CloseFancyFontPanel -> viewModel.closeFancyFontPanel()
+            is KeyboardIntent.SelectFancyFont -> viewModel.selectFancyFont(intent.style)
+            is KeyboardIntent.ConvertDraftToFancyFont -> {
+                val ic = currentInputConnection
+                val draft = extractCurrentDraft()
+                if (ic != null && draft.isNotBlank()) {
+                    typing.reset()
+                    val styled = FancyFontEngine.transform(draft, intent.style)
+                    val selected = ic.getSelectedText(0)
+                    if (!selected.isNullOrEmpty()) {
+                        ic.commitText(styled, 1)
+                    } else {
+                        ic.beginBatchEdit()
+                        try {
+                            ic.deleteSurroundingText(draft.length, 0)
+                            ic.commitText(styled, 1)
+                        } finally {
+                            ic.endBatchEdit()
+                        }
+                    }
+                    updateDraftAfterEdit()
+                }
+                viewModel.selectFancyFont(intent.style)
+            }
+            is KeyboardIntent.SwipeDeleteWord -> {
+                playKeySoundIfEnabled()
+                deleteWordBeforeCursor()
+                updateDraftAfterEdit()
+                refreshAutoCapitalizeState()
+            }
             is KeyboardIntent.TriggerAIAction -> {
                 val draft = extractCurrentDraft()
                 viewModel.triggerAIAction(intent.prompt, draft)
@@ -500,9 +666,22 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
             is KeyboardIntent.SelectModel -> viewModel.selectModel(intent.modelId)
             is KeyboardIntent.UpdateModelSearch -> viewModel.updateModelSearch(intent.query)
             is KeyboardIntent.ToggleFreeModelsOnly -> viewModel.toggleFreeModelsOnly()
+            is KeyboardIntent.OpenLanguagePicker -> viewModel.openLanguagePicker()
+            is KeyboardIntent.CloseLanguagePicker -> viewModel.closeLanguagePicker()
+            is KeyboardIntent.SelectLanguage -> {
+                viewModel.selectLanguage(intent.code)
+                val spec = com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog.find(intent.code)
+                toast("${spec.flag} ${spec.nativeName}")
+                updateDraftAfterEdit()
+            }
             is KeyboardIntent.SwitchToNextIme -> {
                 typing.reset()
-                if (!switchToNextInputMethod(false)) {
+                val nextLang = viewModel.cycleEnabledLanguage()
+                if (nextLang != null) {
+                    val spec = com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog.find(nextLang)
+                    toast("${spec.flag} ${spec.nativeName}")
+                    updateDraftAfterEdit()
+                } else if (!switchToNextInputMethod(false)) {
                     (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
                 }
             }
@@ -536,7 +715,7 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
             }
             AICommitAction.COPY_TO_CLIPBOARD -> {
                 val clipboard = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                val clip = android.content.ClipData.newPlainText("NeuralKey AI Output", text)
+                val clip = android.content.ClipData.newPlainText("Ai Keyboard Output", text)
                 clipboard?.setPrimaryClip(clip)
                 viewModel.recordCopiedText(text)
             }
@@ -599,6 +778,56 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
         updateDraftAfterEdit()
     }
 
+    private fun handleTextEditCommand(command: com.supakeyboard.neuralkey.ime.mvi.TextEditCommand) {
+        val mode = viewModel.uiState.value.mode as? KeyboardMode.TextEditMode
+        val isSelecting = mode?.isSelecting == true
+        val ic = currentInputConnection
+        when (command) {
+            com.supakeyboard.neuralkey.ime.mvi.TextEditCommand.TOGGLE_SELECT -> viewModel.toggleTextEditSelecting()
+            com.supakeyboard.neuralkey.ime.mvi.TextEditCommand.LEFT -> sendNavKey(KeyEvent.KEYCODE_DPAD_LEFT, isSelecting)
+            com.supakeyboard.neuralkey.ime.mvi.TextEditCommand.RIGHT -> sendNavKey(KeyEvent.KEYCODE_DPAD_RIGHT, isSelecting)
+            com.supakeyboard.neuralkey.ime.mvi.TextEditCommand.UP -> sendNavKey(KeyEvent.KEYCODE_DPAD_UP, isSelecting)
+            com.supakeyboard.neuralkey.ime.mvi.TextEditCommand.DOWN -> sendNavKey(KeyEvent.KEYCODE_DPAD_DOWN, isSelecting)
+            com.supakeyboard.neuralkey.ime.mvi.TextEditCommand.LINE_START -> sendNavKey(KeyEvent.KEYCODE_MOVE_HOME, isSelecting)
+            com.supakeyboard.neuralkey.ime.mvi.TextEditCommand.LINE_END -> sendNavKey(KeyEvent.KEYCODE_MOVE_END, isSelecting)
+            com.supakeyboard.neuralkey.ime.mvi.TextEditCommand.SELECT_ALL -> ic?.performContextMenuAction(android.R.id.selectAll)
+            com.supakeyboard.neuralkey.ime.mvi.TextEditCommand.CUT -> ic?.performContextMenuAction(android.R.id.cut)
+            com.supakeyboard.neuralkey.ime.mvi.TextEditCommand.COPY -> ic?.performContextMenuAction(android.R.id.copy)
+            com.supakeyboard.neuralkey.ime.mvi.TextEditCommand.PASTE -> ic?.performContextMenuAction(android.R.id.paste)
+            com.supakeyboard.neuralkey.ime.mvi.TextEditCommand.DELETE -> {
+                ic?.let { typing.backspace(ConnectionEditor(it)) }
+                updateDraftAfterEdit()
+            }
+        }
+    }
+
+    private fun sendNavKey(keyCode: Int, withShift: Boolean) {
+        val ic = currentInputConnection ?: return
+        val now = android.os.SystemClock.uptimeMillis()
+        val meta = if (withShift) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, meta))
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, meta))
+    }
+
+    private fun playKeySoundIfEnabled() {
+        if (!viewModel.uiState.value.soundEnabled) return
+        runCatching {
+            (getSystemService(AUDIO_SERVICE) as? android.media.AudioManager)
+                ?.playSoundEffect(android.media.AudioManager.FX_KEY_CLICK, 0.5f)
+        }
+    }
+
+    private fun refreshAutoCapitalizeState() {
+        val state = viewModel.uiState.value
+        if (!state.autoCapitalizeEnabled || state.isCapsLocked || !InputFieldPolicy.allowsSuggestions(state.inputType)) {
+            return
+        }
+        val ic = currentInputConnection ?: return
+        val effectiveType = state.inputType or EditorInfo.TYPE_TEXT_FLAG_CAP_SENTENCES
+        val caps = runCatching { ic.getCursorCapsMode(effectiveType) }.getOrDefault(0)
+        viewModel.setAutoShift(caps != 0)
+    }
+
     private fun toast(message: String) {
         android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
     }
@@ -629,7 +858,13 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
 
         val word = typing.currentWord(editor)
         val prevWord = typing.previousWord(editor)
-        val engine = (application as NeuralKeyApplication).suggestionEngine
+        val app = application as NeuralKeyApplication
+        val engine = activeSuggestionEngine()
+        val secondaryEngine = if (state.bilingualSuggestionsEnabled && state.activeLanguageCode != "en") {
+            app.suggestionEngine ?: app.dictionaryManager.getEngine("en")
+        } else {
+            null
+        }
         if (word == null) {
             val beforeCursor = editor.beforeCursor(3)
             val atSentenceStart = beforeCursor.isEmpty() || beforeCursor.trimEnd().let { trimmed ->
@@ -657,7 +892,11 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
         viewModel.updateSuggestions(listOf(word))
         if (engine == null) return
         suggestionJob = lifecycleScope.launch {
-            val words = withContext(Dispatchers.Default) { engine.suggestions(word, prevWord) }
+            val words = withContext(Dispatchers.Default) {
+                val primary = engine.suggestions(word, prevWord)
+                val extra = secondaryEngine?.suggestions(word, prevWord).orEmpty()
+                (primary + extra).distinct().take(3)
+            }
             val latest = viewModel.uiState.value
             if (inputActive && latest.suggestionsEnabled && currentInputConnection === ic &&
                 typing.currentWord(ConnectionEditor(ic)) == word

@@ -22,21 +22,114 @@ data class KeyboardTheme(
     val accentSecondary: Color,
     val commandBarBg: Color,
     val previewCardBg: Color,
-    val isDark: Boolean = true
+    val isDark: Boolean = true,
+    val keyBorderColor: Color = Color.Transparent
 )
 
 object KeyboardThemes {
 
+    val GBOARD_LIGHT = KeyboardTheme(
+        id = "GBOARD_LIGHT",
+        name = "Google Clean Light",
+        description = "Crisp Material You daylight keys just like stock Google Keyboard",
+        emoji = "🤍",
+        backgroundBrush = Brush.verticalGradient(
+            colors = listOf(Color(0xFFEDF1F7), Color(0xFFE6EBF2))
+        ),
+        surfaceColor = Color(0xFFE6EBF2),
+        keyBgColor = Color(0xFFFFFFFF),
+        keyFunctionalBgColor = Color(0xFFD3DCE8),
+        keyPressedBgColor = Color(0xFFDCE4EF),
+        keyTextColor = Color(0xFF1F1F1F),
+        keySecondaryTextColor = Color(0xFF5F6368),
+        keyFunctionalTextColor = Color(0xFF3C4043),
+        accentPrimary = Color(0xFF1A73E8),
+        accentSecondary = Color(0xFF0B57D0),
+        commandBarBg = Color(0xFFEDF1F7),
+        previewCardBg = Color(0xFFF6F8FC),
+        isDark = false,
+        keyBorderColor = Color(0x18000000)
+    )
+
+    val GBOARD_DARK = KeyboardTheme(
+        id = "GBOARD_DARK",
+        name = "Google Clean Dark",
+        description = "Smooth charcoal Material dark keys just like dark Google Keyboard",
+        emoji = "🖤",
+        backgroundBrush = Brush.verticalGradient(
+            colors = listOf(Color(0xFF1B1C1E), Color(0xFF18191B))
+        ),
+        surfaceColor = Color(0xFF18191B),
+        keyBgColor = Color(0xFF303236),
+        keyFunctionalBgColor = Color(0xFF25272A),
+        keyPressedBgColor = Color(0xFF42454A),
+        keyTextColor = Color(0xFFF1F3F4),
+        keySecondaryTextColor = Color(0xFF9AA0A6),
+        keyFunctionalTextColor = Color(0xFFDADCE0),
+        accentPrimary = Color(0xFFA8C7FA),
+        accentSecondary = Color(0xFF7CACF8),
+        commandBarBg = Color(0xFF1B1C1E),
+        previewCardBg = Color(0xFF212225),
+        isDark = true,
+        keyBorderColor = Color(0x14FFFFFF)
+    )
+
+    val IOS_LIGHT = KeyboardTheme(
+        id = "IOS_LIGHT",
+        name = "iPhone iOS Light",
+        description = "Classic Apple iOS light keyboard palette with crisp white keys & blue Return",
+        emoji = "🍏",
+        backgroundBrush = Brush.verticalGradient(
+            colors = listOf(Color(0xFFD1D5DB), Color(0xFFCDD2D9))
+        ),
+        surfaceColor = Color(0xFFCDD2D9),
+        keyBgColor = Color(0xFFFFFFFF),
+        keyFunctionalBgColor = Color(0xFFACB3BF),
+        keyPressedBgColor = Color(0xFFE5E7EB),
+        keyTextColor = Color(0xFF000000),
+        keySecondaryTextColor = Color(0xFF6B7280),
+        keyFunctionalTextColor = Color(0xFF111827),
+        accentPrimary = Color(0xFF007AFF),
+        accentSecondary = Color(0xFF0A84FF),
+        commandBarBg = Color(0xFFD1D5DB),
+        previewCardBg = Color(0xFFE5E7EB),
+        isDark = false,
+        keyBorderColor = Color(0x30000000)
+    )
+
+    val IOS_DARK = KeyboardTheme(
+        id = "IOS_DARK",
+        name = "iPhone iOS Dark",
+        description = "Sleek Apple iOS dark mode keyboard with charcoal keys & iOS blue accents",
+        emoji = "📱",
+        backgroundBrush = Brush.verticalGradient(
+            colors = listOf(Color(0xFF1C1C1E), Color(0xFF161618))
+        ),
+        surfaceColor = Color(0xFF161618),
+        keyBgColor = Color(0xFF434346),
+        keyFunctionalBgColor = Color(0xFF2C2C2E),
+        keyPressedBgColor = Color(0xFF636366),
+        keyTextColor = Color(0xFFFFFFFF),
+        keySecondaryTextColor = Color(0xFFAEAEB2),
+        keyFunctionalTextColor = Color(0xFFFFFFFF),
+        accentPrimary = Color(0xFF0A84FF),
+        accentSecondary = Color(0xFF64D2FF),
+        commandBarBg = Color(0xFF1C1C1E),
+        previewCardBg = Color(0xFF232326),
+        isDark = true,
+        keyBorderColor = Color(0x20000000)
+    )
+
     val SYSTEM_DYNAMIC = KeyboardTheme(
         id = "SYSTEM_DYNAMIC", name = "Dynamic (Material You)",
-        description = "Adapts to your device wallpaper colors in real-time", emoji = "🎨",
-        backgroundBrush = Brush.verticalGradient(listOf(Color(0xFF0F0C20), Color(0xFF07060D))), // Fallback
-        surfaceColor = Color(0xFF0D0A1A), keyBgColor = Color(0xFF1A162B),
-        keyFunctionalBgColor = Color(0xFF141122), keyPressedBgColor = Color(0xFF2C2448),
-        keyTextColor = Color(0xFFF8FAFC), keySecondaryTextColor = Color(0xFF00E5FF),
-        keyFunctionalTextColor = Color(0xFFE2E8F0),
-        accentPrimary = Color(0xFF00E5FF), accentSecondary = Color(0xFFF43F5E),
-        commandBarBg = Color(0xFF120E24), previewCardBg = Color(0xFF100C22), isDark = true
+        description = "Adapts to your phone wallpaper colors automatically like Gboard", emoji = "🎨",
+        backgroundBrush = GBOARD_DARK.backgroundBrush,
+        surfaceColor = GBOARD_DARK.surfaceColor, keyBgColor = GBOARD_DARK.keyBgColor,
+        keyFunctionalBgColor = GBOARD_DARK.keyFunctionalBgColor, keyPressedBgColor = GBOARD_DARK.keyPressedBgColor,
+        keyTextColor = GBOARD_DARK.keyTextColor, keySecondaryTextColor = GBOARD_DARK.keySecondaryTextColor,
+        keyFunctionalTextColor = GBOARD_DARK.keyFunctionalTextColor,
+        accentPrimary = GBOARD_DARK.accentPrimary, accentSecondary = GBOARD_DARK.accentSecondary,
+        commandBarBg = GBOARD_DARK.commandBarBg, previewCardBg = GBOARD_DARK.previewCardBg, isDark = true
     )
 
     val CYBERPUNK_NEON = KeyboardTheme(
@@ -349,6 +442,10 @@ object KeyboardThemes {
 
     val allThemes: List<KeyboardTheme> = listOf(
         SYSTEM_DYNAMIC,
+        GBOARD_LIGHT,
+        GBOARD_DARK,
+        IOS_LIGHT,
+        IOS_DARK,
         CYBERPUNK_NEON,
         MIDNIGHT_OLED,
         AURORA_GLASS,
@@ -367,6 +464,6 @@ object KeyboardThemes {
 
     fun getTheme(id: String): KeyboardTheme {
         if (id.equals("SYSTEM", ignoreCase = true)) return SYSTEM_DYNAMIC
-        return allThemes.find { it.id.equals(id, ignoreCase = true) } ?: CYBERPUNK_NEON
+        return allThemes.find { it.id.equals(id, ignoreCase = true) } ?: SYSTEM_DYNAMIC
     }
 }

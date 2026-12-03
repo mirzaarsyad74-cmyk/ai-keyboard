@@ -1,44 +1,38 @@
 package com.supakeyboard.neuralkey.ui.settings
 
 import android.Manifest
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.util.Log
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,11 +45,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -64,20 +56,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.PhonelinkSetup
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -85,19 +76,22 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -109,27 +103,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.supakeyboard.neuralkey.BuildConfig
 import com.supakeyboard.neuralkey.NeuralKeyApplication
-import com.supakeyboard.neuralkey.data.db.entity.OpenRouterModelEntity
-import com.supakeyboard.neuralkey.data.db.entity.UserPromptEntity
-import com.supakeyboard.neuralkey.data.network.model.KeyAuthResponse
+import com.supakeyboard.neuralkey.data.network.GeminiApiClient
+import com.supakeyboard.neuralkey.data.preferences.AiProvider
+import com.supakeyboard.neuralkey.data.preferences.KeyboardPreferences
+import com.supakeyboard.neuralkey.data.preferences.SettingsBackupManager
+import com.supakeyboard.neuralkey.data.update.AppUpdateInfo
+import com.supakeyboard.neuralkey.data.update.GitHubReleaseUpdater
+import com.supakeyboard.neuralkey.ime.clipboard.ScreenshotFinder
 import com.supakeyboard.neuralkey.ime.haptics.HapticManager
 import com.supakeyboard.neuralkey.ime.mvi.OneHandedMode
 import com.supakeyboard.neuralkey.ime.theme.KeyboardThemes
+import com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -138,26 +140,24 @@ class SettingsActivity : ComponentActivity() {
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) {
-            Toast.makeText(
-                this,
-                "Microphone granted! You can now use NeuralKey Voice-to-Action.",
-                Toast.LENGTH_SHORT
-            ).show()
+        val msg = if (granted) {
+            "Microphone enabled for voice typing!"
         } else {
-            Toast.makeText(
-                this,
-                "Microphone permission is required for Voice-to-Action.",
-                Toast.LENGTH_SHORT
-            ).show()
+            "Microphone permission is needed for voice typing."
         }
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Android 15+ draws edge-to-edge; use light system-bar icons on our dark UI.
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
         )
         super.onCreate(savedInstanceState)
 
@@ -168,19 +168,23 @@ class SettingsActivity : ComponentActivity() {
         }
 
         setContent {
-            val colorScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                dynamicDarkColorScheme(this).run {
-                    copy(
-                        primary = if (primary.value == 0UL) Color(0xFF7C4DFF) else primary,
-                        secondary = if (secondary.value == 0UL) Color(0xFF00E5FF) else secondary
-                    )
-                }
-            } else {
-                darkColorScheme(
-                    primary = Color(0xFF7C4DFF),
-                    secondary = Color(0xFF00E5FF),
-                    background = Color(0xFF090A0F),
-                    surface = Color(0xFF131520)
+            val isDark = isSystemInDarkTheme()
+            val colorScheme = when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isDark -> dynamicDarkColorScheme(this)
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isDark -> dynamicLightColorScheme(this)
+                isDark -> darkColorScheme(
+                    primary = Color(0xFFA8C7FA),
+                    secondary = Color(0xFF7CACF8),
+                    background = Color(0xFF131314),
+                    surface = Color(0xFF1E1F20),
+                    surfaceVariant = Color(0xFF2B2D30)
+                )
+                else -> lightColorScheme(
+                    primary = Color(0xFF1A73E8),
+                    secondary = Color(0xFF0B57D0),
+                    background = Color(0xFFF6F8FC),
+                    surface = Color(0xFFFFFFFF),
+                    surfaceVariant = Color(0xFFE9EEF6)
                 )
             }
             MaterialTheme(colorScheme = colorScheme) {
@@ -196,177 +200,173 @@ private data class DashboardTabItem(
     val icon: ImageVector
 )
 
-private fun onAccentColor(accent: Color): Color {
-    return if (accent.luminance() > 0.42f) Color(0xFF090A0F) else Color.White
-}
-
 @Composable
 fun CompanionDashboard() {
     val context = LocalContext.current
     val app = NeuralKeyApplication.instance
-
-    val density = LocalDensity.current
-    val statusTopPx = WindowInsets.statusBars.getTop(density)
-    val navBottomPx = WindowInsets.navigationBars.getBottom(density)
-    LaunchedEffect(statusTopPx, navBottomPx) {
-        Log.d("NeuralKeyDiag", "Settings insets: statusBar.top=${statusTopPx}px, navBar.bottom=${navBottomPx}px")
-    }
-
-    val repository = app.openRouterRepository
     val preferences = app.keyboardPreferences
     val secureKeyStorage = app.secureKeyStorage
+    val repository = app.openRouterRepository
     val keyMemoryStore = app.keyMemoryStore
 
     var selectedTab by remember { mutableIntStateOf(0) }
-
-    val activeModel by repository.activeModel.collectAsState(initial = null)
-    val selectedThemeId by preferences.selectedTheme.collectAsState(initial = "CYBERPUNK_NEON")
-    val activeTheme = remember(selectedThemeId) { KeyboardThemes.getTheme(selectedThemeId) }
-    val learnedWordsCount by keyMemoryStore.learnedWordCount.collectAsState()
-    val oneHandedMode by preferences.oneHandedMode.collectAsState(initial = OneHandedMode.OFF)
-
     var isEnabled by remember { mutableStateOf(checkIsImeEnabled(context)) }
     var isSelected by remember { mutableStateOf(checkIsImeSelected(context)) }
+    var hasGeminiKey by remember { mutableStateOf(secureKeyStorage.hasGeminiApiKey()) }
+    val companionScope = rememberCoroutineScope()
+
+    var pendingUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var updateDownloadProgress by remember { mutableStateOf(0f) }
+    var updateDialogError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        isEnabled = checkIsImeEnabled(context)
-        isSelected = checkIsImeSelected(context)
+        if (!Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) {
+            GitHubReleaseUpdater.checkForUpdate(BuildConfig.VERSION_NAME)
+                .onSuccess { info ->
+                    if (info != null) {
+                        pendingUpdate = info
+                        showUpdateDialog = true
+                    }
+                }
+        }
+    }
+
+    fun checkUpdatesManually() {
+        if (isCheckingUpdate) return
+        companionScope.launch {
+            isCheckingUpdate = true
+            updateDialogError = null
+            GitHubReleaseUpdater.checkForUpdate(BuildConfig.VERSION_NAME)
+                .onSuccess { info ->
+                    if (info != null) {
+                        pendingUpdate = info
+                        showUpdateDialog = true
+                    } else {
+                        Toast.makeText(
+                            context,
+                            "Ai Keyboard v${BuildConfig.VERSION_NAME} is up to date.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+                .onFailure { err ->
+                    Toast.makeText(
+                        context,
+                        err.message ?: "Could not reach GitHub Releases.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            isCheckingUpdate = false
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isEnabled = checkIsImeEnabled(context)
+                isSelected = checkIsImeSelected(context)
+                hasGeminiKey = secureKeyStorage.hasGeminiApiKey()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val tabs = remember {
         listOf(
-            DashboardTabItem(0, "Setup", Icons.Default.PhonelinkSetup),
-            DashboardTabItem(1, "Typing", Icons.Default.Memory),
-            DashboardTabItem(2, "AI Tools", Icons.Default.AutoAwesome),
-            DashboardTabItem(3, "Models", Icons.Default.Keyboard),
-            DashboardTabItem(4, "Themes", Icons.Default.Palette)
+            DashboardTabItem(0, "Home", Icons.Default.Home),
+            DashboardTabItem(1, "Typing", Icons.Default.Keyboard),
+            DashboardTabItem(2, "Gemini AI", Icons.Default.AutoAwesome),
+            DashboardTabItem(3, "Themes", Icons.Default.Palette)
         )
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "statusPulse")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.90f,
-        targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseScale"
-    )
-
     val isReady = isEnabled && isSelected
-    val statusColor by animateColorAsState(
-        targetValue = if (isReady) Color(0xFF10B981) else Color(0xFFF59E0B),
-        animationSpec = tween(450),
-        label = "statusColor"
-    )
+    val statusColor = if (isReady) Color(0xFF1E8E3E) else Color(0xFFE37400)
+    val cs = MaterialTheme.colorScheme
 
     Scaffold(
-        containerColor = Color(0xFF090A0F),
+        containerColor = cs.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                activeTheme.accentPrimary.copy(alpha = 0.14f),
-                                Color(0xFF11131E),
-                                Color(0xFF090A0F)
-                            )
-                        )
-                    )
+                    .background(cs.surface)
                     .statusBarsPadding()
                     .padding(top = 12.dp, start = 16.dp, end = 16.dp, bottom = 10.dp)
             ) {
-                // Hero Header Row: Left side uses weight(1f) so the right status pill is measured first and never wraps
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(end = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(end = 10.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        colors = listOf(activeTheme.accentPrimary, activeTheme.accentSecondary)
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("🧠", fontSize = 18.sp)
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "NeuralKey AI",
-                                    fontSize = 19.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFF7C4DFF).copy(alpha = 0.25f))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = "v1.3 FREE",
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFC4B5FD),
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Private Key Memory • 32 AI Tools • Foldable Ready",
-                                fontSize = 11.sp,
-                                color = Color(0xFF94A3B8),
+                                text = "Ai Keyboard",
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = cs.onSurface,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(cs.primary.copy(alpha = 0.14f))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "Gemini",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = cs.primary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Google-style keyboard • Grammar & Tone AI",
+                            fontSize = 12.sp,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
-                    // Single-line Status Pill (measured first because it has no weight)
                     Row(
                         modifier = Modifier
                             .testTag("ime_status_pill")
                             .clip(RoundedCornerShape(20.dp))
-                            .background(statusColor.copy(alpha = 0.14f))
-                            .border(1.dp, statusColor.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
+                            .background(statusColor.copy(alpha = 0.13f))
+                            .border(1.dp, statusColor.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
                             .clickable { selectedTab = 0 }
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(7.dp)
-                                .scale(pulseScale)
                                 .clip(CircleShape)
                                 .background(statusColor)
                         )
                         Text(
-                            text = if (isReady) "Active IME" else "Setup Needed",
+                            text = if (isReady) "Active" else "Setup Needed",
                             color = statusColor,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
@@ -376,64 +376,28 @@ fun CompanionDashboard() {
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                // Quick Telemetry Strip
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TelemetryMiniChip(
-                        label = "⚡ ${activeModel?.name ?: "Gemini 2.5 Flash"}",
-                        accent = activeTheme.accentPrimary,
-                        onClick = { selectedTab = 3 }
-                    )
-                    TelemetryMiniChip(
-                        label = "${activeTheme.emoji} ${activeTheme.name}",
-                        accent = activeTheme.accentSecondary,
-                        onClick = { selectedTab = 4 }
-                    )
-                    TelemetryMiniChip(
-                        label = "🧠 $learnedWordsCount Words Learned",
-                        accent = Color(0xFF34D399),
-                        onClick = { selectedTab = 1 }
-                    )
-                    TelemetryMiniChip(
-                        label = when (oneHandedMode) {
-                            OneHandedMode.OFF -> "📱 Full / Auto-Fold"
-                            OneHandedMode.LEFT -> "🤚 Left One-Handed"
-                            OneHandedMode.RIGHT -> "🤚 Right One-Handed"
-                        },
-                        accent = Color(0xFF38BDF8),
-                        onClick = { selectedTab = 1 }
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // 5-Tab Bar: Icon + Single-line label on every tab so widths never jump or truncate
+                // 4 Clean Tabs
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF141622))
-                        .border(1.dp, Color(0xFF232738), RoundedCornerShape(14.dp))
+                        .background(cs.surfaceVariant.copy(alpha = 0.65f))
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     tabs.forEach { tab ->
                         val selected = selectedTab == tab.index
                         val pillBg by animateColorAsState(
-                            targetValue = if (selected) activeTheme.accentPrimary else Color.Transparent,
-                            animationSpec = tween(220),
+                            targetValue = if (selected) cs.primary else Color.Transparent,
+                            animationSpec = tween(200),
                             label = "tabBg"
                         )
                         val contentCol by animateColorAsState(
-                            targetValue = if (selected) onAccentColor(activeTheme.accentPrimary) else Color(0xFF94A3B8),
-                            animationSpec = tween(220),
-                            label = "tabText"
+                            targetValue = if (selected) cs.onPrimary else cs.onSurfaceVariant,
+                            animationSpec = tween(200),
+                            label = "tabContent"
                         )
 
                         Column(
@@ -443,7 +407,7 @@ fun CompanionDashboard() {
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(pillBg)
                                 .clickable { selectedTab = tab.index }
-                                .padding(vertical = 7.dp, horizontal = 2.dp),
+                                .padding(vertical = 7.dp, horizontal = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
@@ -451,7 +415,7 @@ fun CompanionDashboard() {
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
                                 tint = contentCol,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(17.dp)
                             )
                             Text(
                                 text = tab.label,
@@ -478,145 +442,285 @@ fun CompanionDashboard() {
             AnimatedContent(
                 targetState = selectedTab,
                 transitionSpec = {
-                    val direction = if (targetState > initialState) 1 else -1
-                    (slideInHorizontally(
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        initialOffsetX = { width -> direction * (width / 4) }
-                    ) + fadeIn(tween(220))) togetherWith
-                        (slideOutHorizontally(
-                            animationSpec = tween(180),
-                            targetOffsetX = { width -> -direction * (width / 5) }
-                        ) + fadeOut(tween(150)))
+                    fadeIn(tween(180)) togetherWith fadeOut(tween(140))
                 },
-                label = "dashboardTabTransition"
+                label = "tabTransition"
             ) { tabIndex ->
                 when (tabIndex) {
-                    0 -> SetupAndApiTab(
+                    0 -> HomeSetupTab(
+                        app = app,
                         isEnabled = isEnabled,
                         isSelected = isSelected,
-                        secureKeyStorage = secureKeyStorage,
-                        repository = repository,
-                        accentColor = activeTheme.accentPrimary,
+                        hasGeminiKey = hasGeminiKey,
+                        isCheckingUpdate = isCheckingUpdate,
+                        onCheckForUpdate = { checkUpdatesManually() },
+                        onGeminiKeyChanged = { hasGeminiKey = secureKeyStorage.hasGeminiApiKey() },
                         onRefreshImeStatus = {
                             isEnabled = checkIsImeEnabled(context)
                             isSelected = checkIsImeSelected(context)
                         }
                     )
-                    1 -> SmartTypingAndPostureTab(
+                    1 -> TypingPreferencesTab(
                         app = app,
                         preferences = preferences,
-                        keyMemoryStore = keyMemoryStore,
-                        accentColor = activeTheme.accentPrimary
+                        keyMemoryStore = keyMemoryStore
                     )
-                    2 -> AIStudioPromptsTab(
+                    2 -> GeminiAiAndTonesTab(
                         repository = repository,
                         preferences = preferences,
-                        accentColor = activeTheme.accentPrimary
+                        secureKeyStorage = secureKeyStorage
                     )
-                    3 -> ModelExplorerTab(
-                        repository = repository,
-                        preferences = preferences,
-                        accentColor = activeTheme.accentPrimary
-                    )
-                    4 -> ThemesTab(
-                        preferences = preferences
-                    )
+                    3 -> ThemesTab(preferences = preferences)
                 }
             }
         }
     }
-}
 
-@Composable
-private fun TelemetryMiniChip(
-    label: String,
-    accent: Color,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF151824))
-            .border(1.dp, accent.copy(alpha = 0.38f), RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp)
-    ) {
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = Color(0xFFE2E8F0),
-            maxLines = 1,
-            softWrap = false
+    val activeUpdate = pendingUpdate
+    if (showUpdateDialog && activeUpdate != null) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!isDownloadingUpdate) showUpdateDialog = false
+            },
+            title = {
+                Text(
+                    text = "Update Available (${activeUpdate.versionTag})",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = activeUpdate.releaseTitle,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.primary
+                    )
+                    Text(
+                        text = activeUpdate.releaseNotes.take(650),
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = cs.onSurfaceVariant
+                    )
+                    if (isDownloadingUpdate) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        LinearProgressIndicator(
+                            progress = { updateDownloadProgress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = "Downloading APK... ${(updateDownloadProgress * 100).toInt()}%",
+                            fontSize = 12.sp,
+                            color = cs.primary
+                        )
+                    }
+                    if (updateDialogError != null) {
+                        Text(
+                            text = updateDialogError.orEmpty(),
+                            fontSize = 12.sp,
+                            color = Color(0xFFD93025)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isDownloadingUpdate,
+                    onClick = {
+                        val apkUrl = activeUpdate.apkDownloadUrl
+                        if (apkUrl == null) {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(activeUpdate.htmlUrl))
+                            )
+                            showUpdateDialog = false
+                            return@Button
+                        }
+                        companionScope.launch {
+                            isDownloadingUpdate = true
+                            updateDownloadProgress = 0f
+                            updateDialogError = null
+                            GitHubReleaseUpdater.downloadApk(context, apkUrl) { p ->
+                                updateDownloadProgress = p
+                            }.onSuccess { apkFile ->
+                                isDownloadingUpdate = false
+                                showUpdateDialog = false
+                                GitHubReleaseUpdater.launchApkInstaller(context, apkFile)
+                            }.onFailure { err ->
+                                isDownloadingUpdate = false
+                                updateDialogError = err.message ?: "Download failed."
+                            }
+                        }
+                    }
+                ) {
+                    Text(if (activeUpdate.apkDownloadUrl != null) "Update Now" else "Open GitHub")
+                }
+            },
+            dismissButton = {
+                if (!isDownloadingUpdate) {
+                    TextButton(onClick = { showUpdateDialog = false }) {
+                        Text("Later")
+                    }
+                }
+            }
         )
     }
 }
 
 @Composable
-private fun SetupAndApiTab(
+private fun HomeSetupTab(
+    app: NeuralKeyApplication,
     isEnabled: Boolean,
     isSelected: Boolean,
-    secureKeyStorage: com.supakeyboard.neuralkey.data.security.SecureKeyStorage,
-    repository: com.supakeyboard.neuralkey.data.repository.OpenRouterRepository,
-    accentColor: Color,
+    hasGeminiKey: Boolean,
+    isCheckingUpdate: Boolean,
+    onCheckForUpdate: () -> Unit,
+    onGeminiKeyChanged: () -> Unit,
     onRefreshImeStatus: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val cs = MaterialTheme.colorScheme
+    val secureKeyStorage = app.secureKeyStorage
+    val repository = app.openRouterRepository
 
-    var apiKeyInput by remember { mutableStateOf(secureKeyStorage.getApiKey() ?: "") }
-    var keyAuthResult by remember { mutableStateOf<KeyAuthResponse?>(null) }
-    var isCheckingKey by remember { mutableStateOf(false) }
-    var keyCheckError by remember { mutableStateOf<String?>(null) }
+    var geminiKeyInput by remember { mutableStateOf(secureKeyStorage.getGeminiApiKey().orEmpty()) }
+    var isValidating by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var isError by remember { mutableStateOf(false) }
+    var waitingForGoogleKey by remember { mutableStateOf(false) }
+    var testText by remember { mutableStateOf("") }
 
-    var testDraftText by remember { mutableStateOf("") }
+    fun validateAndSaveGeminiKey(rawKey: String, autoDetected: Boolean = false) {
+        val cleaned = rawKey.trim()
+        if (cleaned.isBlank()) {
+            statusMessage = "Paste your Gemini API key first."
+            isError = true
+            return
+        }
+        scope.launch {
+            isValidating = true
+            statusMessage = if (autoDetected) "Found your Google key in clipboard — verifying..." else "Verifying with Google Gemini..."
+            isError = false
+            val res = repository.validateGeminiKey(cleaned)
+            isValidating = false
+            res.onSuccess { liveModels ->
+                runCatching {
+                    secureKeyStorage.saveGeminiApiKey(cleaned)
+                    app.keyboardPreferences.setAiProvider(AiProvider.GEMINI_DIRECT)
+                    val bestModel = liveModels.firstOrNull()
+                    if (!bestModel.isNullOrBlank()) {
+                        app.keyboardPreferences.setGeminiModelId(bestModel)
+                    }
+                }.onSuccess {
+                    geminiKeyInput = cleaned
+                    onGeminiKeyChanged()
+                    val picked = liveModels.firstOrNull() ?: GeminiApiClient.DEFAULT_MODEL_ID
+                    statusMessage = "Connected to Google Gemini ($picked)! Ready for Fix Grammar & Tone."
+                    isError = false
+                    Toast.makeText(context, "Google Gemini connected!", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    statusMessage = err.message ?: "Could not store key securely."
+                    isError = true
+                }
+            }.onFailure { err ->
+                statusMessage = err.message ?: "Google rejected this key. Please check and try again."
+                isError = true
+            }
+        }
+    }
+
+    // Auto-detect copied AIza... key when user returns from Google AI Studio sign-in
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, waitingForGoogleKey) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && waitingForGoogleKey) {
+                waitingForGoogleKey = false
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                val clipText = cm?.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
+                if (GeminiApiClient.looksLikeGoogleApiKey(clipText)) {
+                    validateAndSaveGeminiKey(clipText, autoDetected = true)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Google Drive Backup / Restore via Android's native Storage Access Framework (includes Google Drive)
+    val backupExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                SettingsBackupManager.exportToUri(context, uri, app)
+                    .onSuccess { count ->
+                        Toast.makeText(context, "Backup saved ($count custom prompts included)!", Toast.LENGTH_LONG).show()
+                    }
+                    .onFailure { err ->
+                        Toast.makeText(context, "Backup failed: ${err.message}", Toast.LENGTH_LONG).show()
+                    }
+            }
+        }
+    }
+
+    val backupRestoreLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                SettingsBackupManager.restoreFromUri(context, uri, app)
+                    .onSuccess { count ->
+                        Toast.makeText(context, "Settings restored ($count custom prompts imported)!", Toast.LENGTH_LONG).show()
+                    }
+                    .onFailure { err ->
+                        Toast.makeText(context, "Restore failed: ${err.message}", Toast.LENGTH_LONG).show()
+                    }
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .testTag("home_list")
             .padding(horizontal = 16.dp),
         contentPadding = PaddingValues(vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Step-by-step IME Activation Wizard
+        // 1. Friendly 3-Step Setup
         item {
-            GlassCard {
+            SectionCard {
                 Text(
-                    text = "🚀 Instant Activation Wizard",
+                    text = "Quick 3-Step Setup",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = cs.onSurface
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Complete these two quick steps to unlock NeuralKey AI across WhatsApp, Gmail, Slack, and all your apps.",
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    color = Color(0xFF94A3B8)
+                    text = "Turn on the keyboard, pick it as active, and connect your Google account for free Gemini AI.",
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                    color = cs.onSurfaceVariant
                 )
-
                 Spacer(modifier = Modifier.height(12.dp))
 
                 WizardStepItem(
                     stepNumber = 1,
-                    title = "Enable NeuralKey AI in System Settings",
+                    title = "Turn on Ai Keyboard in System Settings",
                     isCompleted = isEnabled,
                     actionLabel = "Enable",
-                    accentColor = accentColor,
                     onAction = {
                         context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
                         onRefreshImeStatus()
                     }
                 )
-
                 Spacer(modifier = Modifier.height(10.dp))
-
                 WizardStepItem(
                     stepNumber = 2,
-                    title = "Select NeuralKey AI as Default Keyboard",
+                    title = "Switch to Ai Keyboard",
                     isCompleted = isSelected,
                     actionLabel = "Select",
-                    accentColor = accentColor,
                     onAction = {
                         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
                         imm?.showInputMethodPicker()
@@ -626,50 +730,33 @@ private fun SetupAndApiTab(
             }
         }
 
-        // OpenRouter Hardware-Encrypted API Key Card
+        // 2. Connect Google Gemini AI
         item {
-            GlassCard {
+            SectionCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Key,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "OpenRouter API Vault",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    if (secureKeyStorage.hasApiKey()) {
+                    Text(
+                        text = "Connect Google Gemini AI",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (hasGeminiKey) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF10B981).copy(alpha = 0.15f))
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF1E8E3E).copy(alpha = 0.14f))
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = "🔒 AES-256",
-                                color = Color(0xFF34D399),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false
+                                text = "Connected",
+                                color = Color(0xFF1E8E3E),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
@@ -677,166 +764,215 @@ private fun SetupAndApiTab(
 
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "100% Free Tier Supported! Generate a free key at openrouter.ai/keys to stream 300+ models directly without middleman servers.",
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    color = Color(0xFF94A3B8)
+                    text = "Sign in with your Google account in Google AI Studio to get a free Gemini key. When you copy it and return here, this app detects it automatically.",
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                    color = cs.onSurfaceVariant
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
+
+                Button(
+                    onClick = {
+                        waitingForGoogleKey = true
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))
+                        runCatching { context.startActivity(intent) }
+                            .onFailure {
+                                Toast.makeText(context, "Open https://aistudio.google.com/apikey in your browser", Toast.LENGTH_LONG).show()
+                            }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Sign in with Google & Get Free Gemini Key",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
 
                 OutlinedTextField(
-                    value = apiKeyInput,
-                    onValueChange = { apiKeyInput = it },
-                    label = { Text("sk-or-v1-...", fontSize = 12.sp) },
-                    placeholder = { Text("Paste your OpenRouter API key", fontSize = 13.sp) },
+                    value = geminiKeyInput,
+                    onValueChange = { geminiKeyInput = it },
+                    label = { Text("Google Gemini Key (AIza...)", fontSize = 12.sp) },
+                    placeholder = { Text("Paste key or tap Paste below", fontSize = 13.sp) },
+                    visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = accentColor,
-                        unfocusedBorderColor = Color(0xFF2D3348)
-                    )
+                    modifier = Modifier.fillMaxWidth()
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Button(
-                        onClick = {
-                            if (apiKeyInput.isNotBlank()) {
-                                runCatching { secureKeyStorage.saveApiKey(apiKeyInput) }
-                                    .onSuccess { Toast.makeText(context, "API Key encrypted & saved!", Toast.LENGTH_SHORT).show() }
-                                    .onFailure { keyCheckError = it.message ?: "Secure storage unavailable" }
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = accentColor),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = "Save Key",
-                            color = onAccentColor(accentColor),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-
                     OutlinedButton(
                         onClick = {
-                            scope.launch {
-                                isCheckingKey = true
-                                keyCheckError = null
-                                keyAuthResult = null
-                                val res = repository.checkApiKeyUsage()
-                                isCheckingKey = false
-                                res.onSuccess { auth ->
-                                    keyAuthResult = auth
-                                }.onFailure { err ->
-                                    keyCheckError = err.message ?: "Authentication failed"
-                                }
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val clip = cm?.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
+                            if (clip.isBlank()) {
+                                Toast.makeText(context, "Clipboard is empty", Toast.LENGTH_SHORT).show()
+                            } else {
+                                geminiKeyInput = clip
+                                validateAndSaveGeminiKey(clip)
                             }
                         },
-                        enabled = !isCheckingKey,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        if (isCheckingKey) {
-                            CircularProgressIndicator(color = accentColor, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                        } else {
-                            Text(
-                                text = "Verify Key",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false
+                        Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Paste", fontSize = 13.sp, maxLines = 1, softWrap = false)
+                    }
+
+                    Button(
+                        onClick = { validateAndSaveGeminiKey(geminiKeyInput) },
+                        enabled = !isValidating,
+                        modifier = Modifier.weight(1.2f)
+                    ) {
+                        if (isValidating) {
+                            CircularProgressIndicator(
+                                color = cs.onPrimary,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
                             )
+                        } else {
+                            Text("Save Key", fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                     }
 
-                    if (secureKeyStorage.hasApiKey()) {
+                    if (hasGeminiKey) {
                         IconButton(
                             onClick = {
-                                secureKeyStorage.clearApiKey()
-                                apiKeyInput = ""
-                                keyAuthResult = null
-                                Toast.makeText(context, "Key removed", Toast.LENGTH_SHORT).show()
+                                secureKeyStorage.clearGeminiApiKey()
+                                geminiKeyInput = ""
+                                statusMessage = "Gemini key removed."
+                                isError = false
+                                onGeminiKeyChanged()
                             }
                         ) {
-                            Icon(Icons.Default.Delete, contentDescription = "Clear Key", tint = Color(0xFFF87171))
+                            Icon(Icons.Default.Delete, contentDescription = "Remove Key", tint = Color(0xFFD93025))
                         }
                     }
                 }
 
-                AnimatedVisibility(
-                    visible = keyAuthResult != null,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    keyAuthResult?.let { auth ->
-                        Column {
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF191D2E))
-                                    .border(1.dp, accentColor.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                                    .padding(12.dp)
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = "✓ Verified: ${auth.data.label ?: "Personal Key"}",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                    Text(
-                                        text = "Credit Usage: ${auth.data.formattedUsage} • Limit: ${auth.data.formattedLimit}",
-                                        fontSize = 12.sp,
-                                        color = accentColor
-                                    )
-                                    Text(
-                                        text = "Free Tier Enabled: ${if (auth.data.isFreeTier) "Yes (Use ⚡ Free Models at $0)" else "Paid + Free Tier"}",
-                                        fontSize = 11.sp,
-                                        color = Color(0xFF34D399)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                keyCheckError?.let { err ->
+                statusMessage?.let { msg ->
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(text = "❌ $err", color = Color(0xFFF87171), fontSize = 12.sp)
+                    Text(
+                        text = msg,
+                        color = if (isError) Color(0xFFD93025) else Color(0xFF1E8E3E),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Note: A plain Google Drive login only unlocks Drive storage, not Gemini AI. Using your Google AI Studio key keeps Gemini free and private directly from your phone.",
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = cs.onSurfaceVariant
+                )
+            }
+        }
+
+        // 3. Google Drive Backup & Restore (via Native Android Picker)
+        item {
+            SectionCard {
+                Text(
+                    text = "Google Drive Backup",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Save or restore your theme, typing preferences, and custom AI tones directly to Google Drive using Android's file picker (your API keys are never exported).",
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = cs.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { backupExportLauncher.launch("ai-keyboard-backup.json") },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Save to Drive", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(
+                        onClick = { backupRestoreLauncher.launch(arrayOf("application/json", "*/*")) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Restore", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }
 
-        // Live Interactive Keyboard Test Sandbox
+        // App Auto-Updater (GitHub Releases)
         item {
-            GlassCard {
+            SectionCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("App Updates", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                        Text(
+                            text = "Installed: v${BuildConfig.VERSION_NAME} • GitHub Releases",
+                            fontSize = 12.sp,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                    OutlinedButton(
+                        enabled = !isCheckingUpdate,
+                        onClick = onCheckForUpdate
+                    ) {
+                        if (isCheckingUpdate) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Checking...", fontSize = 12.sp)
+                        } else {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Check Update", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Try It Right Now Sandbox
+        item {
+            SectionCard {
                 Text(
-                    text = "✍️ Interactive Keyboard Sandbox",
+                    text = "Try Your Keyboard Here",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = cs.onSurface
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Tap below to summon NeuralKey and test Adaptive Key Memory, Next-Word Predictions, One-Handed Mode, and Email AI tools.",
+                    text = "Tap a sample below, then tap inside the box and press '✓ Fix Grammar' or '🎭 Tone' on the keyboard bar.",
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
-                    color = Color(0xFF94A3B8)
+                    color = cs.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -844,46 +980,38 @@ private fun SetupAndApiTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
-                        "📧 Sample Email Draft" to "hi team can we move tomorrow's sync to 3pm? need to finish the release notes.",
-                        "🧠 Test Typo & Undo" to "Please recieve teh attached ",
-                        "📋 Meeting Notes" to "decided to launch v1.2 on friday. mayur owns apk build, sarah owns qa."
+                        "Fix grammar" to "hi i am late today becaus traffic was really bad sorry about that",
+                        "Make polite" to "send me the file asap i need it now",
+                        "Make casual" to "I would like to inquire whether you are available for dinner this evening."
                     ).forEach { (label, sample) ->
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF1E2235))
-                                .clickable { testDraftText = sample }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(cs.surfaceVariant)
+                                .clickable { testText = sample }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = label,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = Color(0xFFCBD5E1),
-                                maxLines = 1,
-                                softWrap = false
+                                color = cs.onSurface,
+                                maxLines = 1
                             )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
-
+                Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
-                    value = testDraftText,
-                    onValueChange = { testDraftText = it },
-                    placeholder = { Text("Tap here to test typing, spacebar trackpad, or ✨ AI Studio...", fontSize = 13.sp) },
+                    value = testText,
+                    onValueChange = { testText = it },
+                    placeholder = { Text("Tap here to test typing, emojis, and AI...", fontSize = 13.sp) },
                     modifier = Modifier.fillMaxWidth(),
-                    minLines = 3,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = accentColor,
-                        unfocusedBorderColor = Color(0xFF2D3348)
-                    )
+                    minLines = 3
                 )
             }
         }
@@ -892,41 +1020,50 @@ private fun SetupAndApiTab(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SmartTypingAndPostureTab(
+private fun TypingPreferencesTab(
     app: NeuralKeyApplication,
-    preferences: com.supakeyboard.neuralkey.data.preferences.KeyboardPreferences,
-    keyMemoryStore: com.supakeyboard.neuralkey.ime.typing.KeyMemoryStore,
-    accentColor: Color
+    preferences: KeyboardPreferences,
+    keyMemoryStore: com.supakeyboard.neuralkey.ime.typing.KeyMemoryStore
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val view = LocalView.current
+    val cs = MaterialTheme.colorScheme
     val hapticManager = remember { HapticManager.getInstance(context) }
 
+    val showNumberRow by preferences.showNumberRow.collectAsState(initial = false)
+    val showEmojiKey by preferences.showEmojiKey.collectAsState(initial = true)
+    val autoCapitalizeEnabled by preferences.autoCapitalizeEnabled.collectAsState(initial = true)
+    val showKeyBorders by preferences.showKeyBorders.collectAsState(initial = true)
+    val showKeyPreviewPopup by preferences.showKeyPreviewPopup.collectAsState(initial = true)
+    val doubleSpacePeriodEnabled by preferences.doubleSpacePeriodEnabled.collectAsState(initial = true)
+    val isFloatingMode by preferences.isFloatingMode.collectAsState(initial = false)
+    val keyboardHeightScale by preferences.keyboardHeightScale.collectAsState(initial = 1.0f)
     val suggestionsEnabled by preferences.suggestionsEnabled.collectAsState(initial = true)
     val autoCorrectionEnabled by preferences.autoCorrectionEnabled.collectAsState(initial = true)
     val keyMemoryEnabled by preferences.keyMemoryEnabled.collectAsState(initial = true)
     val nextWordEnabled by preferences.nextWordPredictionEnabled.collectAsState(initial = true)
     val glideTypingEnabled by preferences.glideTypingEnabled.collectAsState(initial = true)
-    val liveTranscriptEnabled by preferences.liveTranscriptEnabled.collectAsState(initial = true)
-    val screenshotPasteEnabled by preferences.screenshotPasteEnabled.collectAsState(initial = false)
-    val screenshotPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        scope.launch { preferences.setScreenshotPasteEnabled(granted) }
-        if (!granted) {
-            Toast.makeText(
-                context,
-                "Allow photo access to paste your latest screenshot from the keyboard.",
-                Toast.LENGTH_LONG
-            ).show()
-        }
-    }
     val oneHandedMode by preferences.oneHandedMode.collectAsState(initial = OneHandedMode.OFF)
     val splitOnFold by preferences.splitKeyboardOnFold.collectAsState(initial = true)
     val hapticEnabled by preferences.hapticFeedbackEnabled.collectAsState(initial = true)
     val hapticIntensity by preferences.hapticIntensity.collectAsState(initial = 70)
     val soundEnabled by preferences.soundFeedbackEnabled.collectAsState(initial = false)
+    val screenshotPasteEnabled by preferences.screenshotPasteEnabled.collectAsState(initial = false)
+    val activeLanguageCode by preferences.activeLanguageCode.collectAsState(initial = "en")
+    val enabledLanguageCodes by preferences.enabledLanguageCodes.collectAsState(initial = setOf("en"))
+    val bilingualEnabled by preferences.bilingualSuggestionsEnabled.collectAsState(initial = true)
+
+    var packRefreshTick by remember { mutableIntStateOf(0) }
+    var downloadingLangCode by remember { mutableStateOf<String?>(null) }
+    var isUpdatingAllPacks by remember { mutableStateOf(false) }
+    var dictStatusMessage by remember { mutableStateOf<String?>(null) }
+
+    val screenshotPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        scope.launch { preferences.setScreenshotPasteEnabled(granted) }
+    }
 
     val learnedCount by keyMemoryStore.learnedWordCount.collectAsState()
     val topLearnedWords by keyMemoryStore.topLearnedWords.collectAsState()
@@ -935,48 +1072,305 @@ private fun SmartTypingAndPostureTab(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .testTag("typing_list")
             .padding(horizontal = 16.dp),
         contentPadding = PaddingValues(vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Adaptive Key Memory & Next-Word Intelligence Card
+        // Layout Preferences (Gboard style)
         item {
-            GlassCard {
+            SectionCard {
+                Text("Keyboard Layout", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                Spacer(modifier = Modifier.height(6.dp))
+
+                ModernToggleRow(
+                    title = "Number row",
+                    subtitle = "Always show 1–0 above the top letter row",
+                    checked = showNumberRow,
+                    onCheckedChange = { scope.launch { preferences.setShowNumberRow(it) } }
+                )
+                ModernToggleRow(
+                    title = "Key borders",
+                    subtitle = "Show pill borders around each letter key",
+                    checked = showKeyBorders,
+                    onCheckedChange = { scope.launch { preferences.setShowKeyBorders(it) } }
+                )
+                ModernToggleRow(
+                    title = "Key press popup",
+                    subtitle = "Show enlarged letter bubble above keys as you tap",
+                    checked = showKeyPreviewPopup,
+                    onCheckedChange = { scope.launch { preferences.setShowKeyPreviewPopup(it) } }
+                )
+                ModernToggleRow(
+                    title = "Auto-capitalization",
+                    subtitle = "Capitalize the first word of each sentence",
+                    checked = autoCapitalizeEnabled,
+                    onCheckedChange = { scope.launch { preferences.setAutoCapitalizeEnabled(it) } }
+                )
+                ModernToggleRow(
+                    title = "Double-space period",
+                    subtitle = "Tap spacebar twice quickly to insert a period and space",
+                    checked = doubleSpacePeriodEnabled,
+                    onCheckedChange = { scope.launch { preferences.setDoubleSpacePeriodEnabled(it) } }
+                )
+                ModernToggleRow(
+                    title = "Floating keyboard",
+                    subtitle = "Float and drag the keyboard anywhere on your screen",
+                    checked = isFloatingMode,
+                    onCheckedChange = { scope.launch { preferences.setFloatingMode(it) } }
+                )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 10.dp)
-                    ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Keyboard height", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = cs.onSurface)
+                        Text("${kotlin.math.round(keyboardHeightScale * 100).toInt()}% (also resizable inside keyboard)", fontSize = 11.5.sp, color = cs.onSurfaceVariant)
+                    }
+                    OutlinedButton(onClick = { scope.launch { preferences.setKeyboardHeightScale(1.0f) } }) {
+                        Text("Reset", fontSize = 12.sp)
+                    }
+                }
+                ModernToggleRow(
+                    title = "Show emoji switch key",
+                    subtitle = "Place the 😊 button next to the spacebar",
+                    checked = showEmojiKey,
+                    onCheckedChange = { scope.launch { preferences.setShowEmojiKey(it) } }
+                )
+                ModernToggleRow(
+                    title = "Glide typing (swipe to type)",
+                    subtitle = "Slide across letters to type full words offline",
+                    checked = glideTypingEnabled,
+                    onCheckedChange = { scope.launch { preferences.setGlideTypingEnabled(it) } }
+                )
+                ModernToggleRow(
+                    title = "Show suggestion strip",
+                    subtitle = "Word suggestions and next-word predictions",
+                    checked = suggestionsEnabled,
+                    onCheckedChange = { scope.launch { preferences.setSuggestionsEnabled(it) } }
+                )
+                ModernToggleRow(
+                    title = "Auto-correction",
+                    subtitle = "Fix typos on spacebar (press Backspace to undo)",
+                    checked = autoCorrectionEnabled,
+                    onCheckedChange = { scope.launch { preferences.setAutoCorrectionEnabled(it) } }
+                )
+                ModernToggleRow(
+                    title = "Next-word predictions",
+                    subtitle = "Suggest the next word after pressing Space",
+                    checked = nextWordEnabled,
+                    onCheckedChange = { scope.launch { preferences.setNextWordPredictionEnabled(it) } }
+                )
+            }
+        }
+
+        // Selectable & Downloadable Languages / Dictionaries
+        item {
+            SectionCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "🧠 Adaptive Key Memory",
+                            text = "Languages & Dictionaries",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = cs.onSurface
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "100% offline personal vocabulary & bigram next-word learning",
+                            text = "Select languages to enable on your spacebar and download offline 40k word packs.",
                             fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            color = Color(0xFF94A3B8)
+                            color = cs.onSurfaceVariant
                         )
                     }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                ModernToggleRow(
+                    title = "Bilingual suggestions",
+                    subtitle = "Predict words across your other enabled languages without switching manually",
+                    checked = bilingualEnabled,
+                    onCheckedChange = { scope.launch { preferences.setBilingualSuggestionsEnabled(it) } }
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        enabled = !isUpdatingAllPacks && downloadingLangCode == null,
+                        onClick = {
+                            scope.launch {
+                                isUpdatingAllPacks = true
+                                dictStatusMessage = "Updating downloaded dictionaries..."
+                                app.dictionaryManager.updateAllDownloadedPacks()
+                                    .onSuccess { count ->
+                                        packRefreshTick++
+                                        dictStatusMessage = if (count > 0) {
+                                            "Updated $count language dictionary pack(s)."
+                                        } else {
+                                            "All downloaded packs are up to date."
+                                        }
+                                    }
+                                    .onFailure { err ->
+                                        dictStatusMessage = err.message ?: "Dictionary update failed."
+                                    }
+                                isUpdatingAllPacks = false
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (isUpdatingAllPacks) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Updating...", fontSize = 12.sp)
+                        } else {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Update Downloaded Packs", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+                if (dictStatusMessage != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = dictStatusMessage.orEmpty(),
+                        fontSize = 12.sp,
+                        color = cs.primary
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                val downloadedSnapshot = remember(packRefreshTick) {
+                    KeyboardLanguageCatalog.languages.associate {
+                        it.code to app.dictionaryManager.isPackDownloaded(it.code)
+                    }
+                }
+                KeyboardLanguageCatalog.languages.forEach { spec ->
+                    val isEnabledLang = enabledLanguageCodes.contains(spec.code)
+                    val isActiveLang = activeLanguageCode == spec.code
+                    val isDownloaded = downloadedSnapshot[spec.code] == true
+                    val isBusy = downloadingLangCode == spec.code
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = isEnabledLang) {
+                                scope.launch { preferences.setActiveLanguageCode(spec.code) }
+                            }
+                            .padding(vertical = 6.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(spec.flag, fontSize = 20.sp)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = spec.displayName,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = cs.onSurface
+                                )
+                                if (isActiveLang) {
+                                    Text(
+                                        text = "ACTIVE",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = cs.primary
+                                    )
+                                }
+                            }
+                            Text(
+                                text = buildString {
+                                    append(spec.nativeName)
+                                    append(" • ")
+                                    append(
+                                        when {
+                                            spec.code == "en" -> "Built-in 100k+"
+                                            isDownloaded -> "Offline pack ready"
+                                            else -> "Starter words (download 40k)"
+                                        }
+                                    )
+                                },
+                                fontSize = 11.sp,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                        if (spec.code != "en") {
+                            OutlinedButton(
+                                enabled = !isBusy && !isUpdatingAllPacks,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.height(32.dp),
+                                onClick = {
+                                    scope.launch {
+                                        downloadingLangCode = spec.code
+                                        dictStatusMessage = "Downloading ${spec.displayName} dictionary..."
+                                        app.dictionaryManager.downloadLanguagePack(spec.code)
+                                            .onSuccess { count ->
+                                                if (!isEnabledLang) {
+                                                    preferences.toggleEnabledLanguage(spec.code)
+                                                }
+                                                packRefreshTick++
+                                                dictStatusMessage = "${spec.displayName}: downloaded $count words offline!"
+                                            }
+                                            .onFailure { err ->
+                                                dictStatusMessage = "${spec.displayName}: ${err.message ?: "Download failed"}"
+                                            }
+                                        downloadingLangCode = null
+                                    }
+                                }
+                            ) {
+                                if (isBusy) {
+                                    CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(
+                                        imageVector = if (isDownloaded) Icons.Default.Refresh else Icons.Default.CloudDownload,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = if (isDownloaded) "Update" else "Download",
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        Switch(
+                            checked = isEnabledLang,
+                            onCheckedChange = {
+                                scope.launch { preferences.toggleEnabledLanguage(spec.code) }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Personal Dictionary / Key Memory
+        item {
+            SectionCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Personal Dictionary", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .background(accentColor.copy(alpha = 0.18f))
-                            .border(1.dp, accentColor.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .background(cs.primary.copy(alpha = 0.14f))
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = "$learnedCount Learned",
-                            color = accentColor,
+                            color = cs.primary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -984,44 +1378,15 @@ private fun SmartTypingAndPostureTab(
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
+                Spacer(modifier = Modifier.height(6.dp))
                 ModernToggleRow(
-                    title = "Key Memory (Remember What You Type)",
-                    subtitle = "Automatically learns your personal words, names, and phrasing frequency offline",
+                    title = "Learn words I type",
+                    subtitle = "Remember names & favorite words offline on your phone",
                     checked = keyMemoryEnabled,
-                    accentColor = accentColor,
                     onCheckedChange = { scope.launch { preferences.setKeyMemoryEnabled(it) } }
                 )
 
-                ModernToggleRow(
-                    title = "Contextual Next-Word Predictions",
-                    subtitle = "Predicts your next likely word after pressing Space using N-gram memory",
-                    checked = nextWordEnabled,
-                    accentColor = accentColor,
-                    onCheckedChange = { scope.launch { preferences.setNextWordPredictionEnabled(it) } }
-                )
-
-                ModernToggleRow(
-                    title = "SCOWL 100k+ Word Suggestions",
-                    subtitle = "Prefix + QWERTY spatial typo completion strip",
-                    checked = suggestionsEnabled,
-                    accentColor = accentColor,
-                    onCheckedChange = { scope.launch { preferences.setSuggestionsEnabled(it) } }
-                )
-
-                ModernToggleRow(
-                    title = "Smart Autocorrect on Space",
-                    subtitle = "Conservative typo fixes; press Backspace immediately to undo",
-                    checked = autoCorrectionEnabled,
-                    accentColor = accentColor,
-                    onCheckedChange = { scope.launch { preferences.setAutoCorrectionEnabled(it) } }
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Teach custom word row
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1030,64 +1395,42 @@ private fun SmartTypingAndPostureTab(
                     OutlinedTextField(
                         value = customWordInput,
                         onValueChange = { customWordInput = it },
-                        placeholder = { Text("Teach custom word (e.g. NeuralKey)", fontSize = 12.sp) },
+                        placeholder = { Text("Add a word or name", fontSize = 12.sp) },
                         singleLine = true,
-                        modifier = Modifier.weight(1f),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = accentColor,
-                            unfocusedBorderColor = Color(0xFF2D3348)
-                        )
+                        modifier = Modifier.weight(1f)
                     )
                     Button(
                         onClick = {
                             if (customWordInput.isNotBlank()) {
                                 app.teachCustomWord(customWordInput)
-                                Toast.makeText(context, "Added '${customWordInput.trim()}' to Key Memory!", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Added '${customWordInput.trim()}'", Toast.LENGTH_SHORT).show()
                                 customWordInput = ""
                             }
                         },
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = accentColor)
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, tint = onAccentColor(accentColor), modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Teach",
-                            color = onAccentColor(accentColor),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        Text("Teach", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
 
                 AnimatedVisibility(visible = topLearnedWords.isNotEmpty()) {
                     Column {
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
+                            Text("RECENTLY LEARNED", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant)
                             Text(
-                                text = "TOP LEARNED VOCABULARY",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF64748B)
-                            )
-                            Text(
-                                text = "Clear Memory",
+                                text = "Clear",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFF87171),
-                                maxLines = 1,
-                                softWrap = false,
+                                color = Color(0xFFD93025),
                                 modifier = Modifier.clickable {
                                     app.clearKeyMemory()
-                                    Toast.makeText(context, "Cleared learned Key Memory", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Cleared learned words", Toast.LENGTH_SHORT).show()
                                 }
                             )
                         }
@@ -1100,17 +1443,10 @@ private fun SmartTypingAndPostureTab(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(Color(0xFF1D2133))
-                                        .border(1.dp, Color(0xFF2E344E), RoundedCornerShape(8.dp))
+                                        .background(cs.surfaceVariant)
                                         .padding(horizontal = 8.dp, vertical = 4.dp)
                                 ) {
-                                    Text(
-                                        text = "$word ×$count",
-                                        fontSize = 11.sp,
-                                        color = Color(0xFFE2E8F0),
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
+                                    Text("$word ×$count", fontSize = 11.sp, color = cs.onSurface)
                                 }
                             }
                         }
@@ -1119,76 +1455,41 @@ private fun SmartTypingAndPostureTab(
             }
         }
 
-        // 2. One-Handed Mode & Foldable / Flip Posture Engine
+        // One-handed & Sound/Haptics
         item {
-            GlassCard {
-                Text(
-                    text = "📱 One-Handed & Foldable Posture",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Engineered for standard phones, Galaxy Z Flip cover screens, and Galaxy Z Fold / Pixel Pro Fold unfolded inner displays.",
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    color = Color(0xFF94A3B8)
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Text(
-                    text = "ONE-HANDED COMPACT DOCK MODE",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF64748B)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
+            SectionCard {
+                Text("One-Handed & Feedback", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
-                        Triple(OneHandedMode.LEFT, "◀ Left", "82% Left"),
-                        Triple(OneHandedMode.OFF, "⤢ Full", "100% Width"),
-                        Triple(OneHandedMode.RIGHT, "Right ▶", "82% Right")
-                    ).forEach { (mode, label, subtitle) ->
+                        OneHandedMode.LEFT to "◀ Left",
+                        OneHandedMode.OFF to "⤢ Full",
+                        OneHandedMode.RIGHT to "Right ▶"
+                    ).forEach { (mode, label) ->
                         val selected = oneHandedMode == mode
-                        val borderCol by animateColorAsState(
-                            targetValue = if (selected) accentColor else Color(0xFF282D42),
-                            label = "postureBorder"
-                        )
-                        val bgCol by animateColorAsState(
-                            targetValue = if (selected) accentColor.copy(alpha = 0.16f) else Color(0xFF181B29),
-                            label = "postureBg"
-                        )
-                        Column(
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(bgCol)
-                                .border(if (selected) 2.dp else 1.dp, borderCol, RoundedCornerShape(12.dp))
-                                .clickable {
-                                    scope.launch { preferences.setOneHandedMode(mode) }
-                                }
-                                .padding(vertical = 10.dp, horizontal = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) cs.primary.copy(alpha = 0.16f) else cs.surfaceVariant)
+                                .border(
+                                    width = if (selected) 1.5.dp else 0.dp,
+                                    color = if (selected) cs.primary else Color.Transparent,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable { scope.launch { preferences.setOneHandedMode(mode) } }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = label,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (selected) accentColor else Color.White,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = subtitle,
-                                fontSize = 10.sp,
-                                color = Color(0xFF94A3B8),
+                                color = if (selected) cs.primary else cs.onSurface,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -1196,46 +1497,27 @@ private fun SmartTypingAndPostureTab(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
-
+                Spacer(modifier = Modifier.height(8.dp))
                 ModernToggleRow(
-                    title = "Foldable Unfolded Ergonomic Split Layout",
-                    subtitle = "Automatically splits keys into left/right thumb clusters with dual spacebars on unfolded displays (≥600dp)",
+                    title = "Split keyboard on foldables & tablets",
+                    subtitle = "Split keys for comfortable two-thumb typing on wide screens",
                     checked = splitOnFold,
-                    accentColor = accentColor,
                     onCheckedChange = { scope.launch { preferences.setSplitKeyboardOnFold(it) } }
                 )
-            }
-        }
-
-        // 3. Tactile Hardware Haptics Card
-        item {
-            GlassCard {
-                Text(
-                    text = "📳 Tactile Hardware Haptics",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
                 ModernToggleRow(
-                    title = "Haptic Feedback on Key Press",
-                    subtitle = "Hardware KEYBOARD_TAP & spacebar trackpad CLOCK_TICK pulses",
+                    title = "Haptic vibration on keypress",
+                    subtitle = "Gentle tactile tap as you type",
                     checked = hapticEnabled,
-                    accentColor = accentColor,
                     onCheckedChange = { scope.launch { preferences.setHapticFeedbackEnabled(it) } }
                 )
-
                 AnimatedVisibility(visible = hapticEnabled) {
                     Column {
-                        Spacer(modifier = Modifier.height(6.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Vibration Amplitude", color = Color.White, fontSize = 13.sp)
-                            Text("$hapticIntensity%", color = accentColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("Vibration strength", fontSize = 12.sp, color = cs.onSurfaceVariant)
+                            Text("$hapticIntensity%", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = cs.primary)
                         }
                         Slider(
                             value = hapticIntensity.toFloat(),
@@ -1244,249 +1526,54 @@ private fun SmartTypingAndPostureTab(
                                 scope.launch { preferences.setHapticIntensity(next) }
                                 hapticManager.performKeyTap(view, true, next)
                             },
-                            valueRange = 1f..100f,
-                            colors = SliderDefaults.colors(
-                                thumbColor = accentColor,
-                                activeTrackColor = accentColor
-                            )
+                            valueRange = 1f..100f
                         )
                     }
                 }
-
                 ModernToggleRow(
-                    title = "Key Press Audio Click",
-                    subtitle = "Subtle acoustic click on character input",
+                    title = "Sound on keypress",
+                    subtitle = "Soft click sound while typing",
                     checked = soundEnabled,
-                    accentColor = accentColor,
                     onCheckedChange = { scope.launch { preferences.setSoundFeedbackEnabled(it) } }
                 )
-            }
-        }
-
-        // 3a. Screenshot & image paste (Gboard-style)
-        item {
-            GlassCard {
-                Text(
-                    text = "🖼️ Screenshot & Image Paste",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Copy an image or tap Copy on a screenshot and the keyboard offers a one-tap Paste chip, exactly like Gboard. Images stay on your device.",
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    color = Color(0xFF94A3B8)
-                )
-                Spacer(modifier = Modifier.height(10.dp))
                 ModernToggleRow(
-                    title = "Offer my latest screenshot",
-                    subtitle = "Optional. Needs photo access to find the screenshot you just took, so you don't have to tap Copy first. Only the newest screenshot from the last 2 minutes is read.",
-                    checked = screenshotPasteEnabled &&
-                        com.supakeyboard.neuralkey.ime.clipboard.ScreenshotFinder.hasPermission(context),
-                    accentColor = accentColor,
+                    title = "Offer recent screenshot paste",
+                    subtitle = "One-tap chip to paste the screenshot you just took",
+                    checked = screenshotPasteEnabled && ScreenshotFinder.hasPermission(context),
                     onCheckedChange = { enable ->
                         if (!enable) {
                             scope.launch { preferences.setScreenshotPasteEnabled(false) }
-                        } else if (com.supakeyboard.neuralkey.ime.clipboard.ScreenshotFinder.hasPermission(context)) {
+                        } else if (ScreenshotFinder.hasPermission(context)) {
                             scope.launch { preferences.setScreenshotPasteEnabled(true) }
                         } else {
-                            screenshotPermissionLauncher.launch(
-                                com.supakeyboard.neuralkey.ime.clipboard.ScreenshotFinder.requiredPermission()
-                            )
+                            screenshotPermissionLauncher.launch(ScreenshotFinder.requiredPermission())
                         }
                     }
                 )
-            }
-        }
-
-        // 3b. Voice-to-Action Studio: Live Transcript Card
-        item {
-            GlassCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 10.dp)
-                    ) {
-                        Text(
-                            text = "🎙️ Voice-to-Action Studio",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Smart Polish, Smart Grammar & Smart Rephrase for your voice",
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            color = Color(0xFF94A3B8)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(accentColor.copy(alpha = 0.18f))
-                            .border(1.dp, accentColor.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = "v1.3 NEW",
-                            color = accentColor,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                ModernToggleRow(
-                    title = "Live Transcript While Speaking",
-                    subtitle = "See your words appear in real time while recording. Turn off to see the transcript only after you tap Stop (uses fewer API calls)",
-                    checked = liveTranscriptEnabled,
-                    accentColor = accentColor,
-                    onCheckedChange = { scope.launch { preferences.setLiveTranscriptEnabled(it) } }
-                )
-            }
-        }
-
-        // 4. Futuristic Slash Commands & Neural Power Tools Card
-        item {
-            GlassCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 10.dp)
-                    ) {
-                        Text(
-                            text = "⚡ Slash Commands & Neural Suite",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Type a slash command in any app and press Space or Enter",
-                            fontSize = 12.sp,
-                            color = Color(0xFF94A3B8)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(accentColor.copy(alpha = 0.18f))
-                            .border(1.dp, accentColor.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = "v1.3 NEW",
-                            color = accentColor,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                ModernToggleRow(
-                    title = "Neural Trail Glide Typing (Swipe-to-Type)",
-                    subtitle = "Slide across keys with a glowing neon trail to decode full words via Key Memory + SCOWL",
-                    checked = glideTypingEnabled,
-                    accentColor = accentColor,
-                    onCheckedChange = { scope.launch { preferences.setGlideTypingEnabled(it) } }
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(
-                        "/calc 24*7" to "Instant Math",
-                        "/date" to "ISO Date",
-                        "/time" to "Current Time",
-                        "/clip" to "Latest Clip",
-                        "/shrug" to "¯\\_(ツ)_/¯",
-                        "/email" to "AI Email",
-                        "/fix" to "Fix Grammar",
-                        "/tldr" to "Summarize",
-                        "/polite" to "Diplomatic",
-                        "/sql" to "SQL Query",
-                        "/regex" to "Regex Gen",
-                        "/code" to "Clean Code"
-                    ).forEach { (cmd, desc) ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF181B29))
-                                .border(1.dp, Color(0xFF282D42), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 8.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = "$cmd · $desc",
-                                fontSize = 11.sp,
-                                color = Color(0xFFE2E8F0),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
             }
         }
     }
 }
 
 @Composable
-private fun AIStudioPromptsTab(
+private fun GeminiAiAndTonesTab(
     repository: com.supakeyboard.neuralkey.data.repository.OpenRouterRepository,
-    preferences: com.supakeyboard.neuralkey.data.preferences.KeyboardPreferences,
-    accentColor: Color
+    preferences: KeyboardPreferences,
+    secureKeyStorage: com.supakeyboard.neuralkey.data.security.SecureKeyStorage
 ) {
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val cs = MaterialTheme.colorScheme
 
-    val userPrompts by repository.userPrompts.collectAsState(initial = UserPromptEntity.defaultPrompts())
-    val customDirective by preferences.customSystemPrompt.collectAsState(initial = "")
+    val aiProvider by preferences.aiProvider.collectAsState(initial = AiProvider.GEMINI_DIRECT)
+    val geminiModelId by preferences.geminiModelId.collectAsState(initial = GeminiApiClient.DEFAULT_MODEL_ID)
+    val userPrompts by repository.userPrompts.collectAsState(initial = emptyList())
+    val customPrompts = remember(userPrompts) { userPrompts.filter { !it.isBuiltIn } }
 
-    var directiveInput by remember(customDirective) { mutableStateOf(customDirective) }
     var newTitle by remember { mutableStateOf("") }
-    var newCategory by remember { mutableStateOf("Email & Drafts") }
     var newInstruction by remember { mutableStateOf("") }
-    var selectedFilterCategory by remember { mutableStateOf("All") }
-
-    val categories = listOf("All", "Email & Drafts", "Productivity", "Smart Writing", "Humor & Vibes", "Styles", "Translation")
-    val creationCategories = listOf("Email & Drafts", "Productivity", "Smart Writing", "Styles", "Humor & Vibes", "Translation")
-
-    val allPrompts = remember(userPrompts) {
-        userPrompts.ifEmpty { UserPromptEntity.defaultPrompts() }
-    }
-
-    val filteredPrompts = remember(allPrompts, selectedFilterCategory) {
-        if (selectedFilterCategory == "All") allPrompts
-        else allPrompts.filter { it.category.equals(selectedFilterCategory, ignoreCase = true) }
-    }
+    var showAdvancedOpenRouter by remember { mutableStateOf(aiProvider == AiProvider.OPENROUTER) }
+    var openRouterKeyInput by remember { mutableStateOf(secureKeyStorage.getApiKey().orEmpty()) }
 
     LazyColumn(
         modifier = Modifier
@@ -1495,250 +1582,191 @@ private fun AIStudioPromptsTab(
         contentPadding = PaddingValues(vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Create Custom Email / Productivity AI Action
+        // 1. Choose Gemini Speed & Quality
         item {
-            GlassCard {
-                Text(
-                    text = "✨ Create Custom AI Action",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
+            SectionCard {
+                Text("Google Gemini Model", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Build your own 1-tap Email template, code reviewer, or tone rewriter for the in-keyboard AI Studio.",
+                    text = "Used automatically for Fix Grammar, Change Tone, and Voice-to-Text.",
                     fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    color = Color(0xFF94A3B8)
+                    color = cs.onSurfaceVariant
                 )
+                Spacer(modifier = Modifier.height(10.dp))
 
+                GeminiApiClient.CURATED_MODELS.forEach { model ->
+                    val selected = aiProvider == AiProvider.GEMINI_DIRECT && geminiModelId == model.id
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) cs.primary.copy(alpha = 0.1f) else cs.surfaceVariant.copy(alpha = 0.5f))
+                            .clickable {
+                                scope.launch {
+                                    preferences.setAiProvider(AiProvider.GEMINI_DIRECT)
+                                    preferences.setGeminiModelId(model.id)
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = selected,
+                            onClick = {
+                                scope.launch {
+                                    preferences.setAiProvider(AiProvider.GEMINI_DIRECT)
+                                    preferences.setGeminiModelId(model.id)
+                                }
+                            }
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(model.displayName, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(cs.primary.copy(alpha = 0.14f))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(model.badge, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = cs.primary)
+                                }
+                            }
+                            Text(model.description, fontSize = 11.5.sp, color = cs.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Create Custom Tone / AI Button
+        item {
+            SectionCard {
+                Text("Custom Tone or AI Action", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Add your own one-tap rewrite style (appears in AI Studio on the keyboard).",
+                    fontSize = 12.sp,
+                    color = cs.onSurfaceVariant
+                )
                 Spacer(modifier = Modifier.height(10.dp))
 
                 OutlinedTextField(
                     value = newTitle,
                     onValueChange = { newTitle = it },
-                    label = { Text("Action Title (e.g. 'Weekly Status Email')", fontSize = 12.sp) },
+                    label = { Text("Button Name (e.g. 'Reply to Boss')", fontSize = 12.sp) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = accentColor,
-                        unfocusedBorderColor = Color(0xFF2D3348)
-                    )
+                    modifier = Modifier.fillMaxWidth()
                 )
-
                 Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    creationCategories.forEach { cat ->
-                        FilterChip(
-                            label = cat,
-                            isSelected = newCategory == cat,
-                            accentColor = accentColor,
-                            onClick = { newCategory = cat }
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
                 OutlinedTextField(
                     value = newInstruction,
                     onValueChange = { newInstruction = it },
-                    label = { Text("Prompt Instruction (what should AI do?)", fontSize = 12.sp) },
+                    label = { Text("Instruction for Gemini", fontSize = 12.sp) },
+                    placeholder = { Text("e.g. Rewrite clearly and politely in 2 sentences.", fontSize = 12.sp) },
                     minLines = 2,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = accentColor,
-                        unfocusedBorderColor = Color(0xFF2D3348)
-                    )
+                    modifier = Modifier.fillMaxWidth()
                 )
-
                 Spacer(modifier = Modifier.height(10.dp))
-
                 Button(
                     onClick = {
                         if (newTitle.isNotBlank() && newInstruction.isNotBlank()) {
                             scope.launch {
-                                repository.insertUserPrompt(
-                                    title = newTitle.trim(),
-                                    instruction = newInstruction.trim(),
-                                    category = newCategory
-                                )
-                                Toast.makeText(context, "Added '${newTitle.trim()}' to AI Studio!", Toast.LENGTH_SHORT).show()
+                                repository.insertUserPrompt(newTitle.trim(), newInstruction.trim())
                                 newTitle = ""
                                 newInstruction = ""
+                                Toast.makeText(context, "Added custom AI action!", Toast.LENGTH_SHORT).show()
                             }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = accentColor),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null, tint = onAccentColor(accentColor), modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Save Custom AI Tool",
-                        color = onAccentColor(accentColor),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    Text("Save Custom Action", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
-            }
-        }
 
-        // 2. Global AI Directives Card
-        item {
-            GlassCard {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(Icons.Default.Tune, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
-                    Text(
-                        text = "Global AI System Directives",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Persistent rules automatically appended to every AI request (e.g., 'Sign emails as Best, Mayur', 'Use British English').",
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    color = Color(0xFF94A3B8)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = directiveInput,
-                    onValueChange = { directiveInput = it },
-                    placeholder = { Text("Enter global rules for all AI actions...", fontSize = 13.sp) },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 2,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = accentColor,
-                        unfocusedBorderColor = Color(0xFF2D3348)
-                    )
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    onClick = {
-                        scope.launch {
-                            preferences.setCustomSystemPrompt(directiveInput)
-                            Toast.makeText(context, "Global AI directives saved!", Toast.LENGTH_SHORT).show()
+                if (customPrompts.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    customPrompts.forEach { prompt ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(cs.surfaceVariant.copy(alpha = 0.5f))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(prompt.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
+                                Text(prompt.promptInstruction, fontSize = 11.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            IconButton(onClick = { scope.launch { repository.deleteUserPrompt(prompt.id) } }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFD93025), modifier = Modifier.size(18.dp))
+                            }
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF23283C))
-                ) {
-                    Text(
-                        text = "Save Global Directives",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    }
                 }
             }
         }
 
-        // 3. Built-In & Custom Prompt Library
+        // 3. Optional Advanced OpenRouter Fallback
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "AI ACTION LIBRARY (${allPrompts.size} TOOLS)",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF94A3B8),
-                    letterSpacing = 0.8.sp
-                )
+            SectionCard {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    categories.forEach { cat ->
-                        FilterChip(
-                            label = cat,
-                            isSelected = selectedFilterCategory == cat,
-                            accentColor = accentColor,
-                            onClick = { selectedFilterCategory = cat }
-                        )
-                    }
-                }
-            }
-        }
-
-        items(filteredPrompts, key = { it.id }) { prompt ->
-            GlassCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
+                        .clickable { showAdvancedOpenRouter = !showAdvancedOpenRouter },
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = prompt.title,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(accentColor.copy(alpha = 0.16f))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = prompt.category,
-                                    fontSize = 10.sp,
-                                    color = accentColor,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Advanced: OpenRouter (Optional)", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
                         Text(
-                            text = prompt.promptInstruction,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            color = Color(0xFF94A3B8),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            text = if (aiProvider == AiProvider.OPENROUTER) "Currently active instead of Direct Gemini" else "Tap to configure OpenRouter models",
+                            fontSize = 11.5.sp,
+                            color = cs.onSurfaceVariant
                         )
                     }
-                    if (!prompt.isBuiltIn) {
-                        IconButton(
-                            onClick = {
-                                scope.launch { repository.deleteUserPrompt(prompt.id) }
+                    Text(if (showAdvancedOpenRouter) "Hide" else "Show", color = cs.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+
+                AnimatedVisibility(visible = showAdvancedOpenRouter, enter = expandVertically(), exit = shrinkVertically()) {
+                    Column(modifier = Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = openRouterKeyInput,
+                            onValueChange = { openRouterKeyInput = it },
+                            label = { Text("OpenRouter API Key (sk-or-v1-...)", fontSize = 12.sp) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    if (openRouterKeyInput.isNotBlank()) {
+                                        runCatching {
+                                            secureKeyStorage.saveApiKey(openRouterKeyInput)
+                                            scope.launch { preferences.setAiProvider(AiProvider.OPENROUTER) }
+                                        }.onSuccess {
+                                            Toast.makeText(context, "Switched to OpenRouter!", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Use OpenRouter", fontSize = 12.sp, maxLines = 1, softWrap = false)
                             }
-                        ) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete Custom Prompt", tint = Color(0xFFF87171))
+                            if (aiProvider == AiProvider.OPENROUTER) {
+                                OutlinedButton(
+                                    onClick = { scope.launch { preferences.setAiProvider(AiProvider.GEMINI_DIRECT) } },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Back to Gemini", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                                }
+                            }
                         }
                     }
                 }
@@ -1748,379 +1776,10 @@ private fun AIStudioPromptsTab(
 }
 
 @Composable
-private fun ModelExplorerTab(
-    repository: com.supakeyboard.neuralkey.data.repository.OpenRouterRepository,
-    preferences: com.supakeyboard.neuralkey.data.preferences.KeyboardPreferences,
-    accentColor: Color
-) {
+private fun ThemesTab(preferences: KeyboardPreferences) {
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-
-    var searchQuery by remember { mutableStateOf("") }
-    var freeOnlyFilter by remember { mutableStateOf(false) }
-    var pinnedOnlyFilter by remember { mutableStateOf(false) }
-    var isSyncing by remember { mutableStateOf(false) }
-
-    val allModels by repository.allModels.collectAsState(initial = emptyList())
-    val activeModel by repository.activeModel.collectAsState(initial = null)
-    val pinnedIds by preferences.pinnedModelIds.collectAsState(initial = emptySet())
-
-    val filteredModels = remember(allModels, searchQuery, freeOnlyFilter, pinnedOnlyFilter) {
-        allModels.filter { model ->
-            val matchesQuery = searchQuery.isBlank() ||
-                model.name.contains(searchQuery, ignoreCase = true) ||
-                model.id.contains(searchQuery, ignoreCase = true) ||
-                model.description.contains(searchQuery, ignoreCase = true)
-            val matchesFree = !freeOnlyFilter || model.isFree
-            val matchesPinned = !pinnedOnlyFilter || pinnedIds.contains(model.id)
-            matchesQuery && matchesFree && matchesPinned
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Sync & Search Header: Left Column uses weight(1f) so Sync Live button never wraps vertically
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 10.dp)
-            ) {
-                Text(
-                    text = "OpenRouter Model Catalog",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "${allModels.size} models cached • Instant Search",
-                    fontSize = 11.sp,
-                    color = Color(0xFF94A3B8),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Button(
-                onClick = {
-                    scope.launch {
-                        isSyncing = true
-                        val res = repository.refreshModels()
-                        isSyncing = false
-                        res.onSuccess { count ->
-                            Toast.makeText(context, "Synced $count models from OpenRouter!", Toast.LENGTH_SHORT).show()
-                        }.onFailure { err ->
-                            Toast.makeText(context, "Sync error: ${err.message}", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                },
-                enabled = !isSyncing,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = accentColor)
-            ) {
-                if (isSyncing) {
-                    CircularProgressIndicator(
-                        color = onAccentColor(accentColor),
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(14.dp)
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = onAccentColor(accentColor)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Sync Live",
-                        fontSize = 12.sp,
-                        color = onAccentColor(accentColor),
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-        }
-
-        // Search Field
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = { Text("Search 300+ models (Gemini, Llama, Claude)...", fontSize = 13.sp) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFF94A3B8)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
-                focusedBorderColor = accentColor,
-                unfocusedBorderColor = Color(0xFF2D3348)
-            )
-        )
-
-        // Filter chips row
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                label = "⚡ Free Models Only",
-                isSelected = freeOnlyFilter,
-                accentColor = accentColor,
-                onClick = { freeOnlyFilter = !freeOnlyFilter }
-            )
-            FilterChip(
-                label = "⭐ Pinned Only",
-                isSelected = pinnedOnlyFilter,
-                accentColor = accentColor,
-                onClick = { pinnedOnlyFilter = !pinnedOnlyFilter }
-            )
-        }
-
-        // Models List
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(filteredModels, key = { it.id }) { model ->
-                val isActive = model.id == activeModel?.id
-                val isPinned = pinnedIds.contains(model.id)
-
-                ModelCard(
-                    model = model,
-                    isActive = isActive,
-                    isPinned = isPinned,
-                    accentColor = accentColor,
-                    onSelect = {
-                        scope.launch {
-                            repository.setActiveModel(model.id)
-                            Toast.makeText(context, "Active model: ${model.name}", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    onTogglePin = {
-                        scope.launch {
-                            repository.togglePinModel(model.id)
-                        }
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ModelCard(
-    model: OpenRouterModelEntity,
-    isActive: Boolean,
-    isPinned: Boolean,
-    accentColor: Color,
-    onSelect: () -> Unit,
-    onTogglePin: () -> Unit
-) {
-    val borderColor by animateColorAsState(
-        targetValue = if (isActive) accentColor else Color(0xFF232738),
-        label = "modelBorder"
-    )
-    val bgColor by animateColorAsState(
-        targetValue = if (isActive) accentColor.copy(alpha = 0.12f) else Color(0xFF131520),
-        label = "modelBg"
-    )
-
-    Card(
-        colors = CardDefaults.cardColors(containerColor = bgColor),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(if (isActive) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp)
-                ) {
-                    Text(
-                        text = model.name,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = model.id,
-                        fontSize = 11.sp,
-                        color = Color(0xFF64748B),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onTogglePin) {
-                        Icon(
-                            imageVector = if (isPinned) Icons.Default.Star else Icons.Default.StarBorder,
-                            contentDescription = "Pin Model",
-                            tint = if (isPinned) Color(0xFFFBBF24) else Color(0xFF64748B)
-                        )
-                    }
-
-                    if (isActive) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(accentColor)
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = "ACTIVE",
-                                color = onAccentColor(accentColor),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    } else {
-                        Button(
-                            onClick = onSelect,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF232738))
-                        ) {
-                            Text(
-                                text = "Select",
-                                fontSize = 11.sp,
-                                color = Color(0xFFE2E8F0),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (model.description.isNotBlank()) {
-                Text(
-                    text = model.description,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    color = Color(0xFF94A3B8),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (model.isFree) Color(0xFF065F46) else Color(0xFF1F2334))
-                        .padding(horizontal = 6.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = if (model.isFree) "FREE ($0.00)" else model.formattedCost,
-                        color = if (model.isFree) Color(0xFF34D399) else Color(0xFFCBD5E1),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF1F2334))
-                        .padding(horizontal = 6.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = "Context: ${model.formattedContextLength}",
-                        color = Color(0xFF94A3B8),
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF1F2334))
-                        .padding(horizontal = 6.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = model.modality,
-                        color = Color(0xFF94A3B8),
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FilterChip(
-    label: String,
-    isSelected: Boolean,
-    accentColor: Color = Color(0xFF7C4DFF),
-    onClick: () -> Unit
-) {
-    val bg by animateColorAsState(
-        targetValue = if (isSelected) accentColor else Color(0xFF181B28),
-        label = "chipBg"
-    )
-    val textCol by animateColorAsState(
-        targetValue = if (isSelected) onAccentColor(accentColor) else Color(0xFFCBD5E1),
-        label = "chipText"
-    )
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(bg)
-            .border(1.dp, if (isSelected) accentColor else Color(0xFF2D3348), RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-    ) {
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            color = textCol,
-            maxLines = 1,
-            softWrap = false
-        )
-    }
-}
-
-@Composable
-private fun ThemesTab(
-    preferences: com.supakeyboard.neuralkey.data.preferences.KeyboardPreferences
-) {
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val selectedThemeId by preferences.selectedTheme.collectAsState(initial = "CYBERPUNK_NEON")
+    val cs = MaterialTheme.colorScheme
+    val selectedThemeId by preferences.selectedTheme.collectAsState(initial = "SYSTEM_DYNAMIC")
     val activeTheme = remember(selectedThemeId) { KeyboardThemes.getTheme(selectedThemeId) }
 
     var themeCategoryFilter by remember { mutableStateOf("All") }
@@ -2128,16 +1787,18 @@ private fun ThemesTab(
 
     LaunchedEffect(lastTappedMockKey) {
         if (lastTappedMockKey != null) {
-            delay(200)
+            delay(180)
             lastTappedMockKey = null
         }
     }
 
     val filteredThemes = remember(themeCategoryFilter) {
         when (themeCategoryFilter) {
-            "Dark & Neon" -> KeyboardThemes.allThemes.filter { it.isDark && it.id != "MIDNIGHT_OLED" }
-            "Pure AMOLED" -> KeyboardThemes.allThemes.filter { it.id == "MIDNIGHT_OLED" || it.id == "CARBON_TITANIUM" || it.id == "EMERALD_MATRIX" }
-            "Light Studio" -> KeyboardThemes.allThemes.filter { !it.isDark }
+            "Google Style" -> KeyboardThemes.allThemes.filter {
+                it.id in setOf("SYSTEM_DYNAMIC", "GBOARD_LIGHT", "GBOARD_DARK")
+            }
+            "Light" -> KeyboardThemes.allThemes.filter { !it.isDark }
+            "Dark" -> KeyboardThemes.allThemes.filter { it.isDark }
             else -> KeyboardThemes.allThemes
         }
     }
@@ -2147,370 +1808,150 @@ private fun ThemesTab(
             .fillMaxSize()
             .padding(horizontal = 16.dp),
         contentPadding = PaddingValues(vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header & Interactive Animated Live Preview Card
         item {
-            GlassCard {
+            SectionCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 10.dp)
-                    ) {
-                        Text(
-                            text = "🎨 15 Flagship Themes",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Tap any key below to test live theme physics",
-                            fontSize = 12.sp,
-                            color = Color(0xFF94A3B8),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(activeTheme.accentPrimary.copy(alpha = 0.2f))
-                            .border(1.dp, activeTheme.accentPrimary, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = "${activeTheme.emoji} ${activeTheme.name}",
-                            color = activeTheme.accentPrimary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
+                    Text(
+                        text = "${KeyboardThemes.allThemes.size} Keyboard Themes",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onSurface
+                    )
+                    Text(
+                        text = "${activeTheme.emoji} ${activeTheme.name}",
+                        color = cs.primary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Live Interactive Keyboard Mini Mockup
+                // Interactive Gboard-style Preview
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(activeTheme.backgroundBrush)
-                        .border(1.dp, activeTheme.accentPrimary.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-                        .padding(12.dp)
+                        .border(1.dp, activeTheme.keyBorderColor, RoundedCornerShape(14.dp))
+                        .padding(10.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        // Mini AI Command Bar
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(activeTheme.commandBarBg)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text("✨", fontSize = 12.sp)
-                                Text(
-                                    text = "AI Studio • 32 Tools",
-                                    color = activeTheme.accentPrimary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(activeTheme.accentSecondary.copy(alpha = 0.2f))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = "Key Memory Active",
-                                    color = activeTheme.accentSecondary,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                            Text("✨", fontSize = 12.sp)
+                            Text("✓ Fix Grammar", color = activeTheme.accentPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text("🎭 Tone", color = activeTheme.keyTextColor, fontSize = 11.sp)
                         }
-
-                        // Mock Row 1
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P").forEach { char ->
-                                val pressed = lastTappedMockKey == char
-                                val scale by animateFloatAsState(
-                                    targetValue = if (pressed) 0.88f else 1f,
-                                    animationSpec = spring(stiffness = Spring.StiffnessHigh),
-                                    label = "mockScale"
-                                )
+                            listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P").forEach { ch ->
+                                val pressed = lastTappedMockKey == ch
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(28.dp)
-                                        .scale(scale)
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(if (pressed) activeTheme.accentPrimary else activeTheme.keyBgColor)
-                                        .clickable { lastTappedMockKey = char },
+                                        .height(34.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (pressed) activeTheme.keyPressedBgColor else activeTheme.keyBgColor)
+                                        .clickable { lastTappedMockKey = ch },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = char,
-                                        color = if (pressed) onAccentColor(activeTheme.accentPrimary) else activeTheme.keyTextColor,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                    Text(ch, color = activeTheme.keyTextColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                 }
                             }
                         }
+                    }
+                }
 
-                        // Mock Row 2
-                        Row(
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("All", "Google Style", "Light", "Dark").forEach { cat ->
+                        val selected = themeCategoryFilter == cat
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) cs.primary else cs.surfaceVariant)
+                                .clickable { themeCategoryFilter = cat }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
-                            listOf("A", "S", "D", "F", "G", "H", "J", "K", "L").forEach { char ->
-                                val pressed = lastTappedMockKey == char
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(28.dp)
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(if (pressed) activeTheme.accentPrimary else activeTheme.keyBgColor)
-                                        .clickable { lastTappedMockKey = char },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = char,
-                                        color = if (pressed) onAccentColor(activeTheme.accentPrimary) else activeTheme.keyTextColor,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
-
-                        // Mock Row 4 (?123, spacebar, enter)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1.4f)
-                                    .height(28.dp)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(activeTheme.keyFunctionalBgColor),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("?123", color = activeTheme.keyFunctionalTextColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(4.8f)
-                                    .height(28.dp)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(activeTheme.keyBgColor),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "⚡ ${activeTheme.name}",
-                                    color = activeTheme.accentPrimary,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1.8f)
-                                    .height(28.dp)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(activeTheme.accentPrimary),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "↵",
-                                    color = onAccentColor(activeTheme.accentPrimary),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                            Text(
+                                text = cat,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (selected) cs.onPrimary else cs.onSurfaceVariant,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
             }
         }
 
-        // Theme category filter row
-        item {
+        items(filteredThemes, key = { it.id }) { theme ->
+            val selected = selectedThemeId.equals(theme.id, ignoreCase = true)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf("All", "Dark & Neon", "Pure AMOLED", "Light Studio").forEach { cat ->
-                    FilterChip(
-                        label = cat,
-                        isSelected = themeCategoryFilter == cat,
-                        accentColor = activeTheme.accentPrimary,
-                        onClick = { themeCategoryFilter = cat }
-                    )
-                }
-            }
-        }
-
-        // 15 Theme Cards
-        items(filteredThemes, key = { it.id }) { theme ->
-            val isSelected = theme.id.equals(selectedThemeId, ignoreCase = true)
-            val cardBorderColor by animateColorAsState(
-                targetValue = if (isSelected) theme.accentPrimary else Color(0xFF232738),
-                label = "themeBorder"
-            )
-            val cardBg by animateColorAsState(
-                targetValue = if (isSelected) theme.accentPrimary.copy(alpha = 0.12f) else Color(0xFF131520),
-                label = "themeBg"
-            )
-
-            Card(
-                colors = CardDefaults.cardColors(containerColor = cardBg),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(cs.surface)
                     .border(
-                        width = if (isSelected) 2.dp else 1.dp,
-                        color = cardBorderColor,
-                        shape = RoundedCornerShape(16.dp)
+                        width = if (selected) 2.dp else 1.dp,
+                        color = if (selected) cs.primary else cs.surfaceVariant,
+                        shape = RoundedCornerShape(14.dp)
                     )
-                    .clickable {
-                        scope.launch {
-                            preferences.setSelectedTheme(theme.id)
-                            Toast.makeText(context, "${theme.emoji} Applied ${theme.name}", Toast.LENGTH_SHORT).show()
-                        }
-                    }
+                    .clickable { scope.launch { preferences.setSelectedTheme(theme.id) } }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(theme.backgroundBrush)
+                        .border(1.dp, theme.keyBorderColor, RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                    Text(theme.emoji, fontSize = 20.sp)
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(theme.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                    Text(theme.description, fontSize = 11.5.sp, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(cs.primary),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(text = theme.emoji, fontSize = 24.sp)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = theme.name,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (theme.isDark) "Dark / AMOLED Surface" else "Daylight Studio Surface",
-                                    fontSize = 11.sp,
-                                    color = Color(0xFF94A3B8),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        if (isSelected) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(theme.accentPrimary)
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                            ) {
-                                Text(
-                                    text = "ACTIVE",
-                                    color = onAccentColor(theme.accentPrimary),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        } else {
-                            OutlinedButton(
-                                onClick = {
-                                    scope.launch {
-                                        preferences.setSelectedTheme(theme.id)
-                                        Toast.makeText(context, "${theme.emoji} Applied ${theme.name}", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text(
-                                    text = "Apply",
-                                    fontSize = 12.sp,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-
-                    Text(
-                        text = theme.description,
-                        fontSize = 12.sp,
-                        color = Color(0xFFCBD5E1),
-                        lineHeight = 16.sp
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Palette:",
-                            fontSize = 11.sp,
-                            color = Color(0xFF64748B),
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        ColorSwatch(color = theme.accentPrimary)
-                        ColorSwatch(color = theme.accentSecondary)
-                        ColorSwatch(color = theme.keyBgColor)
-                        ColorSwatch(color = theme.surfaceColor)
+                        Icon(Icons.Default.Check, contentDescription = "Selected", tint = cs.onPrimary, modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -2519,19 +1960,15 @@ private fun ThemesTab(
 }
 
 @Composable
-private fun GlassCard(
-    content: @Composable () -> Unit
-) {
+private fun SectionCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    val cs = MaterialTheme.colorScheme
     Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF131520)),
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, Color(0xFF232738), RoundedCornerShape(18.dp))
+        colors = CardDefaults.cardColors(containerColor = cs.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            content()
-        }
+        Column(modifier = Modifier.padding(16.dp), content = content)
     }
 }
 
@@ -2540,14 +1977,14 @@ private fun ModernToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    accentColor: Color,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val cs = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(
@@ -2555,28 +1992,10 @@ private fun ModernToggleRow(
                 .weight(1f)
                 .padding(end = 12.dp)
         ) {
-            Text(
-                text = title,
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                color = Color(0xFF94A3B8),
-                fontSize = 11.sp,
-                lineHeight = 15.sp
-            )
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = cs.onSurface)
+            Text(subtitle, fontSize = 11.5.sp, lineHeight = 16.sp, color = cs.onSurfaceVariant)
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = onAccentColor(accentColor),
-                checkedTrackColor = accentColor
-            )
-        )
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -2586,97 +2005,67 @@ private fun WizardStepItem(
     title: String,
     isCompleted: Boolean,
     actionLabel: String,
-    accentColor: Color,
     onAction: () -> Unit
 ) {
-    val badgeBg by animateColorAsState(
-        targetValue = if (isCompleted) Color(0xFF10B981) else Color(0xFF282D42),
-        label = "wizardStepBadge"
-    )
+    val cs = MaterialTheme.colorScheme
+    val doneColor = Color(0xFF1E8E3E)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF191C2B))
-            .border(
-                1.dp,
-                if (isCompleted) Color(0xFF10B981).copy(alpha = 0.4f) else Color(0xFF262A3E),
-                RoundedCornerShape(14.dp)
-            )
-            .padding(12.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(cs.surfaceVariant.copy(alpha = 0.55f))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(if (isCompleted) doneColor else cs.primary),
+            contentAlignment = Alignment.Center
+        ) {
+            if (isCompleted) {
+                Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+            } else {
+                Text("$stepNumber", color = cs.onPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = title,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = cs.onSurface,
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(end = 8.dp)
+        )
+        Button(
+            onClick = onAction,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (isCompleted) doneColor.copy(alpha = 0.16f) else cs.primary,
+                contentColor = if (isCompleted) doneColor else cs.onPrimary
+            ),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            shape = RoundedCornerShape(10.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(badgeBg),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isCompleted) {
-                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                } else {
-                    Text(text = "$stepNumber", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-
             Text(
-                text = title,
-                fontSize = 13.sp,
-                lineHeight = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (isCompleted) Color(0xFFCBD5E1) else Color.White,
-                modifier = Modifier.weight(1f)
+                text = if (isCompleted) "Done" else actionLabel,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
             )
-        }
-
-        if (!isCompleted) {
-            Button(
-                onClick = onAction,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = accentColor)
-            ) {
-                Text(
-                    text = actionLabel,
-                    fontSize = 12.sp,
-                    color = onAccentColor(accentColor),
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
         }
     }
 }
 
-@Composable
-private fun ColorSwatch(color: Color) {
-    Box(
-        modifier = Modifier
-            .size(20.dp)
-            .clip(CircleShape)
-            .background(color)
-            .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
-    )
-}
-
 private fun checkIsImeEnabled(context: Context): Boolean {
     val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return false
-    val enabledList = imm.enabledInputMethodList
-    return enabledList.any { it.packageName == context.packageName }
+    return imm.enabledInputMethodList.any { it.packageName == context.packageName }
 }
 
 private fun checkIsImeSelected(context: Context): Boolean {
-    val defaultIme = Settings.Secure.getString(
-        context.contentResolver,
-        Settings.Secure.DEFAULT_INPUT_METHOD
-    )
-    return defaultIme != null && defaultIme.contains(context.packageName)
+    val defaultIme = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+    return defaultIme?.startsWith(context.packageName) == true
 }

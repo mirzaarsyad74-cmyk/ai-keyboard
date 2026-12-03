@@ -11,6 +11,7 @@ enum class KeyType {
     SYMBOLS_TOGGLE,
     SYMBOLS_PAGE_TOGGLE,
     SWITCH_IME,
+    EMOJI,
     COMMA,
     PERIOD,
     SPACER
@@ -22,7 +23,8 @@ data class KeyDefinition(
     val secondaryText: String? = null,
     val type: KeyType = KeyType.CHARACTER,
     val weight: Float = 1.0f,
-    val isFunctional: Boolean = false
+    val isFunctional: Boolean = false,
+    val longPressChars: List<String> = emptyList()
 ) {
     fun getDisplayText(isShifted: Boolean, isCapsLocked: Boolean): String {
         return if (type == KeyType.CHARACTER && (isShifted || isCapsLocked)) {

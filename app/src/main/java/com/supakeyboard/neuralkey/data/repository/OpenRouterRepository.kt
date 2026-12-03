@@ -5,6 +5,8 @@ import com.supakeyboard.neuralkey.data.db.dao.ModelDao
 import com.supakeyboard.neuralkey.data.db.dao.UserPromptDao
 import com.supakeyboard.neuralkey.data.db.entity.OpenRouterModelEntity
 import com.supakeyboard.neuralkey.data.db.entity.UserPromptEntity
+import com.supakeyboard.neuralkey.data.network.GeminiApiClient
+import com.supakeyboard.neuralkey.data.network.GeminiApiException
 import com.supakeyboard.neuralkey.data.network.OpenRouterApiClient
 import com.supakeyboard.neuralkey.data.network.OpenRouterApiException
 import com.supakeyboard.neuralkey.data.network.SystemPromptBuilder
@@ -12,6 +14,7 @@ import com.supakeyboard.neuralkey.data.network.model.ChatCompletionRequest
 import com.supakeyboard.neuralkey.data.network.model.ChatMessageDto
 import com.supakeyboard.neuralkey.data.network.model.KeyAuthResponse
 import com.supakeyboard.neuralkey.data.network.model.ProviderRoutingDto
+import com.supakeyboard.neuralkey.data.preferences.AiProvider
 import com.supakeyboard.neuralkey.data.preferences.KeyboardPreferences
 import com.supakeyboard.neuralkey.data.security.SecureKeyStorage
 import kotlinx.coroutines.CancellationException
@@ -28,7 +31,8 @@ class OpenRouterRepository(
     private val modelDao: ModelDao,
     private val userPromptDao: UserPromptDao,
     private val preferences: KeyboardPreferences,
-    private val secureKeyStorage: SecureKeyStorage
+    private val secureKeyStorage: SecureKeyStorage,
+    private val geminiClient: GeminiApiClient = GeminiApiClient()
 ) {
 
     val allModels: Flow<List<OpenRouterModelEntity>> = modelDao.getAllModels()
@@ -87,9 +91,25 @@ class OpenRouterRepository(
     suspend fun checkApiKeyUsage(): Result<KeyAuthResponse> = withContext(Dispatchers.IO) {
         val apiKey = secureKeyStorage.getApiKey()
             ?: return@withContext Result.failure(
-                IllegalStateException("No OpenRouter API key found. Paste your free key in NeuralKey Settings → Setup.")
+                IllegalStateException("No OpenRouter API key found. Paste your key in Settings → AI & Tones.")
             )
         apiClient.checkKeyAuth(apiKey)
+    }
+
+    suspend fun validateGeminiKey(apiKey: String): Result<List<String>> = withContext(Dispatchers.IO) {
+        geminiClient.validateApiKey(apiKey)
+    }
+
+    private suspend fun shouldUseGeminiDirect(): Boolean {
+        val provider = preferences.aiProvider.first()
+        val hasGemini = secureKeyStorage.hasGeminiApiKey()
+        val hasOpenRouter = secureKeyStorage.hasApiKey()
+        return when {
+            provider == AiProvider.GEMINI_DIRECT && (hasGemini || !hasOpenRouter) -> true
+            provider == AiProvider.OPENROUTER && hasOpenRouter -> false
+            hasGemini -> true
+            else -> false
+        }
     }
 
     /**
@@ -104,22 +124,83 @@ class OpenRouterRepository(
     ): Flow<String> = flow {
         var emittedAnyToken = false
         try {
-            val apiKey = secureKeyStorage.getApiKey()?.takeIf { it.isNotBlank() }
-                ?: throw IllegalStateException("OpenRouter API key is missing. Open NeuralKey Settings → Setup to paste your free key.")
+            require(draftText.isNotBlank()) { "Type or select some text first." }
 
-            require(draftText.isNotBlank()) { "No text available to process. Please type or paste text first." }
-
-            val activeModelId = preferences.activeModelId.first()
-            val configuredFallbacks = preferences.fallbackModelIds.first()
             val globalDirective = preferences.customSystemPrompt.first().takeIf { it.isNotBlank() }
-
-            val modelHierarchy = (listOf(activeModelId) + configuredFallbacks).distinct().take(3)
-
             val systemPrompt = SystemPromptBuilder.buildSystemPrompt(
                 actionInstruction = promptInstruction,
                 targetPackageName = targetPackageName,
                 customPromptOverride = customPromptOverride ?: globalDirective
             )
+
+            if (shouldUseGeminiDirect()) {
+                val geminiKey = secureKeyStorage.getGeminiApiKey()?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("Google Gemini is not connected yet. Open Settings → Home to connect your free Google Gemini key.")
+                val preferredModel = preferences.geminiModelId.first()
+                val initialCandidates = (listOf(preferredModel) + GeminiApiClient.FALLBACK_MODELS).distinct()
+                var lastErr: Exception? = null
+                var succeeded = false
+                for (model in initialCandidates) {
+                    try {
+                        geminiClient.streamTextCompletion(
+                            modelId = model,
+                            systemInstruction = systemPrompt,
+                            userText = draftText.trim(),
+                            apiKey = geminiKey,
+                            temperature = 0.45
+                        ).collect { token ->
+                            emittedAnyToken = true
+                            emit(token)
+                        }
+                        if (model != preferredModel) {
+                            preferences.setGeminiModelId(model)
+                        }
+                        lastErr = null
+                        succeeded = true
+                        break
+                    } catch (e: GeminiApiException) {
+                        lastErr = e
+                        if (emittedAnyToken || !e.isRetriableFallback) throw e
+                        Log.w(TAG, "Gemini model $model failed (${e.statusCode}); trying fallback")
+                    }
+                }
+                if (!succeeded && !emittedAnyToken) {
+                    val liveModels = geminiClient.discoverLiveTextModels(geminiKey)
+                        .filter { it !in initialCandidates }
+                        .take(5)
+                    for (model in liveModels) {
+                        try {
+                            geminiClient.streamTextCompletion(
+                                modelId = model,
+                                systemInstruction = systemPrompt,
+                                userText = draftText.trim(),
+                                apiKey = geminiKey,
+                                temperature = 0.45
+                            ).collect { token ->
+                                emittedAnyToken = true
+                                emit(token)
+                            }
+                            preferences.setGeminiModelId(model)
+                            lastErr = null
+                            succeeded = true
+                            break
+                        } catch (e: GeminiApiException) {
+                            lastErr = e
+                            if (emittedAnyToken || !e.isRetriableFallback) throw e
+                        }
+                    }
+                }
+                if (lastErr != null) throw lastErr
+                return@flow
+            }
+
+            val apiKey = secureKeyStorage.getApiKey()?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("AI is not connected yet. Open Settings → Home to connect Google Gemini (free).")
+
+            val activeModelId = preferences.activeModelId.first()
+            val configuredFallbacks = preferences.fallbackModelIds.first()
+
+            val modelHierarchy = (listOf(activeModelId) + configuredFallbacks).distinct().take(3)
 
             val chatRequest = ChatCompletionRequest(
                 models = modelHierarchy,
@@ -153,6 +234,9 @@ class OpenRouterRepository(
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: GeminiApiException) {
+            Log.e(TAG, "Gemini stream failed (${e.statusCode})", e)
+            throw IllegalStateException(e.userFriendlyMessage, e)
         } catch (e: OpenRouterApiException) {
             Log.e(TAG, "AI stream failed with OpenRouterApiException (${e.statusCode})", e)
             throw IllegalStateException(e.userFriendlyMessage, e)
@@ -232,8 +316,39 @@ class OpenRouterRepository(
         preferredVoiceModelId: String? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
+            if (shouldUseGeminiDirect()) {
+                val geminiKey = secureKeyStorage.getGeminiApiKey()?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("Google Gemini is not connected yet. Open Settings → Home to connect your free Google Gemini key.")
+                val preferredModel = preferences.geminiModelId.first()
+                val candidates = (listOf(preferredModel) + GeminiApiClient.FALLBACK_MODELS +
+                    geminiClient.discoverLiveTextModels(geminiKey)).distinct().take(6)
+                val sb = StringBuilder()
+                var lastErr: Exception? = null
+                for (model in candidates) {
+                    sb.clear()
+                    try {
+                        geminiClient.streamAudioCompletion(
+                            modelId = model,
+                            base64AudioWav = base64AudioWav,
+                            systemInstruction = "You are a precision speech-to-text transcription engine. Transcribe the user's spoken audio accurately without repeating words or adding commentary. Output ONLY the transcribed words.",
+                            userPrompt = "Transcribe this audio recording verbatim and cleanly.",
+                            apiKey = geminiKey
+                        ).collect { sb.append(it) }
+                        lastErr = null
+                        break
+                    } catch (e: GeminiApiException) {
+                        lastErr = e
+                        if (!e.isRetriableFallback) throw e
+                    }
+                }
+                if (lastErr != null) throw lastErr
+                val cleaned = com.supakeyboard.neuralkey.ime.voice.VoiceAudioEngine.cleanRepetitiveSpeech(sb.toString().trim())
+                if (cleaned.isEmpty()) throw IllegalStateException("No speech detected in recording. Please speak clearly and try again.")
+                return@runCatching cleaned
+            }
+
             val apiKey = secureKeyStorage.getApiKey()?.takeIf { it.isNotBlank() }
-                ?: throw IllegalStateException("OpenRouter API key is missing. Paste your free key in Settings → Setup.")
+                ?: throw IllegalStateException("Connect Google Gemini (or OpenRouter) in Settings → Home first.")
             val chosenModelId = preferredVoiceModelId ?: preferences.selectedVoiceModelId.first()
 
             val rawTranscript = if (com.supakeyboard.neuralkey.ime.voice.VoiceAudioEngine.isDedicatedTranscriptionModel(chosenModelId)) {
@@ -295,8 +410,43 @@ class OpenRouterRepository(
         preferredVoiceModelId: String? = null
     ): Flow<String> = flow {
         try {
+            if (shouldUseGeminiDirect()) {
+                val geminiKey = secureKeyStorage.getGeminiApiKey()?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("Google Gemini is not connected yet. Open Settings → Home to connect your free Google Gemini key.")
+                val systemPrompt = SystemPromptBuilder.buildSystemPrompt(
+                    actionInstruction = voiceInstruction.ifBlank { "Transcribe the audio accurately and output only the spoken words." },
+                    targetPackageName = targetPackageName
+                )
+                val preferredModel = preferences.geminiModelId.first()
+                val candidates = (listOf(preferredModel) + GeminiApiClient.FALLBACK_MODELS +
+                    geminiClient.discoverLiveTextModels(geminiKey)).distinct().take(6)
+                var emittedAny = false
+                var lastErr: Exception? = null
+                for (model in candidates) {
+                    try {
+                        geminiClient.streamAudioCompletion(
+                            modelId = model,
+                            base64AudioWav = base64AudioWav,
+                            systemInstruction = systemPrompt,
+                            userPrompt = if (voiceInstruction.isBlank()) "Transcribe this audio accurately." else "$voiceInstruction Do NOT repeat words or stutter.",
+                            apiKey = geminiKey
+                        ).collect {
+                            emittedAny = true
+                            emit(it)
+                        }
+                        lastErr = null
+                        break
+                    } catch (e: GeminiApiException) {
+                        lastErr = e
+                        if (emittedAny || !e.isRetriableFallback) throw e
+                    }
+                }
+                if (lastErr != null) throw lastErr
+                return@flow
+            }
+
             val apiKey = secureKeyStorage.getApiKey()?.takeIf { it.isNotBlank() }
-                ?: throw IllegalStateException("OpenRouter API key is missing. Open NeuralKey Settings → Setup to paste your free key.")
+                ?: throw IllegalStateException("AI is not connected yet. Open Settings → Home to connect Google Gemini (free).")
 
             val chosenModelId = preferredVoiceModelId ?: preferences.selectedVoiceModelId.first()
 
@@ -419,7 +569,8 @@ class OpenRouterRepository(
             modelDao: ModelDao,
             userPromptDao: UserPromptDao,
             preferences: KeyboardPreferences,
-            secureKeyStorage: SecureKeyStorage
+            secureKeyStorage: SecureKeyStorage,
+            geminiClient: GeminiApiClient = GeminiApiClient()
         ): OpenRouterRepository {
             return instance ?: synchronized(this) {
                 instance ?: OpenRouterRepository(
@@ -427,7 +578,8 @@ class OpenRouterRepository(
                     modelDao,
                     userPromptDao,
                     preferences,
-                    secureKeyStorage
+                    secureKeyStorage,
+                    geminiClient
                 ).also { instance = it }
             }
         }

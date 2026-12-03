@@ -62,11 +62,35 @@ class SecureKeyStorage(private val context: Context) {
         return !getApiKey().isNullOrBlank()
     }
 
+    fun getGeminiApiKey(): String? {
+        val key = try { prefs?.getString(KEY_GEMINI_API_KEY, null)?.trim() }
+            catch (_: RuntimeException) { null }
+        return if (key.isNullOrBlank()) null else key
+    }
+
+    fun saveGeminiApiKey(apiKey: String) {
+        val encrypted = checkNotNull(prefs) { "Secure storage is unavailable. Restart the device and try again." }
+        encrypted.edit()
+            .putString(KEY_GEMINI_API_KEY, apiKey.trim())
+            .apply()
+    }
+
+    fun clearGeminiApiKey() {
+        prefs?.edit()
+            ?.remove(KEY_GEMINI_API_KEY)
+            ?.apply()
+    }
+
+    fun hasGeminiApiKey(): Boolean {
+        return !getGeminiApiKey().isNullOrBlank()
+    }
+
     companion object {
         private const val TAG = "SecureKeyStorage"
         private const val ENCRYPTED_PREFS_NAME = "neuralkey_secure_prefs"
         private const val FALLBACK_PREFS_NAME = "neuralkey_fallback_prefs"
         private const val KEY_OPENROUTER_API_KEY = "openrouter_api_key"
+        private const val KEY_GEMINI_API_KEY = "gemini_api_key"
 
         @Volatile
         private var instance: SecureKeyStorage? = null

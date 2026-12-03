@@ -2,11 +2,13 @@ package com.supakeyboard.neuralkey
 
 import android.app.Application
 import com.supakeyboard.neuralkey.data.db.NeuralKeyDatabase
+import com.supakeyboard.neuralkey.data.network.GeminiApiClient
 import com.supakeyboard.neuralkey.data.network.OpenRouterApiClient
 import com.supakeyboard.neuralkey.data.preferences.KeyboardPreferences
 import com.supakeyboard.neuralkey.data.repository.OpenRouterRepository
 import com.supakeyboard.neuralkey.data.security.SecureKeyStorage
 import com.supakeyboard.neuralkey.ime.clipboard.ClipboardHistoryManager
+import com.supakeyboard.neuralkey.ime.typing.DictionaryManager
 import com.supakeyboard.neuralkey.ime.typing.KeyMemoryStore
 import com.supakeyboard.neuralkey.ime.typing.SuggestionEngine
 import kotlinx.coroutines.CoroutineScope
@@ -27,12 +29,15 @@ class NeuralKeyApplication : Application() {
     val keyboardPreferences by lazy { KeyboardPreferences.getInstance(this) }
     val secureKeyStorage by lazy { SecureKeyStorage.getInstance(this) }
     val keyMemoryStore by lazy { KeyMemoryStore.getInstance(this) }
+    val dictionaryManager by lazy { DictionaryManager(this) }
     val clipboardHistoryManager by lazy { ClipboardHistoryManager.getInstance(this) }
     val openRouterApiClient by lazy { OpenRouterApiClient() }
+    val geminiApiClient by lazy { GeminiApiClient() }
 
     val openRouterRepository by lazy {
         OpenRouterRepository.getInstance(
             apiClient = openRouterApiClient,
+            geminiClient = geminiApiClient,
             modelDao = database.modelDao(),
             userPromptDao = database.userPromptDao(),
             preferences = keyboardPreferences,

@@ -1,16 +1,26 @@
 package com.supakeyboard.neuralkey.ime.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.GifBox
 import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.PhonelinkSetup
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -19,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -26,11 +37,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.supakeyboard.neuralkey.ime.mvi.KeyboardIntent
 import com.supakeyboard.neuralkey.ime.mvi.KeyboardUiState
-import com.supakeyboard.neuralkey.ime.mvi.OneHandedMode
 import com.supakeyboard.neuralkey.ime.theme.KeyboardTheme
+import com.supakeyboard.neuralkey.ime.typing.FancyFontStyle
 import com.supakeyboard.neuralkey.ime.typing.InputFieldPolicy
 
-/** Bounded controls leave room for long model names, narrow windows and large fonts. */
+/**
+ * Clean, Gboard-style 48dp top toolbar.
+ * Shows live word suggestions while typing, or 1-tap "Fix Grammar" & "Tone" pills when idle.
+ */
 @Composable
 fun AICommandBar(
     uiState: KeyboardUiState,
@@ -40,57 +54,42 @@ fun AICommandBar(
     isFoldablePosture: Boolean = false
 ) {
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val showSuggestions = uiState.suggestionsEnabled && !uiState.isSensitiveField &&
+        InputFieldPolicy.allowsSuggestions(uiState.inputType) && uiState.suggestions.isNotEmpty()
+    val pendingImage = uiState.pendingImage
+
     Row(
-        modifier.fillMaxWidth().height(48.dp).background(theme.commandBarBg).padding(horizontal = 4.dp),
+        modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .background(theme.commandBarBg)
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         IconButton(
-            onClick = { onIntent(KeyboardIntent.OpenAIMenu) },
+            onClick = { onIntent(KeyboardIntent.OpenToneMenu) },
             enabled = !uiState.isSensitiveField,
-            modifier = Modifier.size(38.dp)
+            modifier = Modifier.size(36.dp)
         ) {
-            Icon(Icons.Default.AutoAwesome, "Open AI Studio", tint = theme.accentPrimary)
+            Icon(
+                imageVector = Icons.Default.AutoAwesome,
+                contentDescription = "Open AI Studio",
+                tint = theme.accentPrimary,
+                modifier = Modifier.size(20.dp)
+            )
         }
 
-        if (screenWidthDp >= 340 && !uiState.isSensitiveField) {
-            IconButton(
-                onClick = { onIntent(KeyboardIntent.OpenClipboardFusion) },
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.ContentPaste,
-                    contentDescription = "Smart Clipboard",
-                    tint = if (uiState.clipboardItems.isNotEmpty()) theme.accentPrimary else theme.keyFunctionalTextColor,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-            IconButton(
-                onClick = { onIntent(KeyboardIntent.OpenVoiceAction) },
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Mic,
-                    contentDescription = "Voice to Action",
-                    tint = theme.keyFunctionalTextColor,
-                    modifier = Modifier.size(17.dp)
-                )
-            }
-            IconButton(
-                onClick = { onIntent(KeyboardIntent.OpenGifStickerSearch()) },
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.GifBox,
-                    contentDescription = "GIF & Sticker Search",
-                    tint = theme.keyFunctionalTextColor,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+        if (uiState.activeFontStyle != FancyFontStyle.NORMAL && !uiState.isSensitiveField) {
+            ToolbarPill(
+                text = "Aa ${uiState.activeFontStyle.label} ×",
+                accent = theme.accentPrimary,
+                theme = theme,
+                highlighted = true,
+                onClick = { onIntent(KeyboardIntent.SelectFancyFont(FancyFontStyle.NORMAL)) }
+            )
         }
-        val showSuggestions = uiState.suggestionsEnabled && !uiState.isSensitiveField &&
-            InputFieldPolicy.allowsSuggestions(uiState.inputType) && uiState.suggestions.isNotEmpty()
-        val pendingImage = uiState.pendingImage
+
         if (pendingImage != null && !uiState.isSensitiveField) {
             PendingImageChip(
                 item = pendingImage,
@@ -99,12 +98,29 @@ fun AICommandBar(
                 modifier = Modifier.weight(1f)
             )
         } else if (showSuggestions) {
-            Row(Modifier.weight(1f).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                uiState.suggestions.take(3).forEachIndexed { idx, word ->
+            Row(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val visible = uiState.suggestions.take(3)
+                visible.forEachIndexed { idx, word ->
+                    if (idx > 0) {
+                        Box(
+                            Modifier
+                                .width(1.dp)
+                                .height(18.dp)
+                                .background(theme.keySecondaryTextColor.copy(alpha = 0.22f))
+                        )
+                    }
                     Box(
-                        Modifier.weight(1f).fillMaxHeight()
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                             .clickable { onIntent(KeyboardIntent.SelectSuggestion(word)) }
-                            .padding(horizontal = 3.dp), contentAlignment = Alignment.Center
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = word,
@@ -117,19 +133,83 @@ fun AICommandBar(
                     }
                 }
             }
-        } else Text(
-            text = if (uiState.isSensitiveField) "Private field" else uiState.activeModel?.name ?: "Choose AI model",
-            color = theme.keyTextColor, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                .clickable(enabled = !uiState.isSensitiveField) { onIntent(KeyboardIntent.OpenModelPicker) }
-                .padding(horizontal = 8.dp, vertical = 10.dp)
-        )
+        } else if (uiState.isSensitiveField) {
+            Text(
+                text = "Private field",
+                color = theme.keySecondaryTextColor,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 8.dp)
+            )
+        } else {
+            // Human-friendly Gboard-style Quick AI & Utility Strip
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (InputFieldPolicy.allowsSuggestions(uiState.inputType)) {
+                    ToolbarPill(
+                        text = "✓ Fix Grammar",
+                        accent = theme.accentPrimary,
+                        theme = theme,
+                        highlighted = true,
+                        onClick = { onIntent(KeyboardIntent.QuickFixGrammar) }
+                    )
+                    ToolbarPill(
+                        text = "🎭 Tone",
+                        accent = theme.accentSecondary,
+                        theme = theme,
+                        highlighted = false,
+                        onClick = { onIntent(KeyboardIntent.OpenToneMenu) }
+                    )
+                } else {
+                    ToolbarPill(
+                        text = if (uiState.isAiConfigured) "✨ Gemini Ready" else "✨ Connect Gemini",
+                        accent = theme.accentPrimary,
+                        theme = theme,
+                        highlighted = false,
+                        onClick = {
+                            if (uiState.isAiConfigured) onIntent(KeyboardIntent.OpenToneMenu)
+                            else onIntent(KeyboardIntent.OpenSettingsApp)
+                        }
+                    )
+                }
+
+                if (screenWidthDp >= 340) {
+                    IconButton(
+                        onClick = { onIntent(KeyboardIntent.OpenClipboardFusion) },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentPaste,
+                            contentDescription = "Clipboard",
+                            tint = if (uiState.clipboardItems.isNotEmpty()) theme.accentPrimary else theme.keyFunctionalTextColor,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { onIntent(KeyboardIntent.OpenVoiceAction) },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Mic,
+                            contentDescription = "Voice",
+                            tint = theme.keyFunctionalTextColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
 
         if (isFoldablePosture) {
             IconButton(
                 onClick = { onIntent(KeyboardIntent.ToggleSplitLayout) },
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(34.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.ViewColumn,
@@ -138,22 +218,62 @@ fun AICommandBar(
                     modifier = Modifier.size(18.dp)
                 )
             }
-        } else if (screenWidthDp >= 340) {
-            IconButton(
-                onClick = { onIntent(KeyboardIntent.CycleOneHandedMode) },
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PhonelinkSetup,
-                    contentDescription = "One-handed mode",
-                    tint = if (uiState.oneHandedMode != OneHandedMode.OFF) theme.accentPrimary else theme.keyFunctionalTextColor,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
         }
 
-        IconButton(onClick = { onIntent(KeyboardIntent.HideKeyboard) }) {
-            Icon(Icons.Default.KeyboardHide, "Hide keyboard", tint = theme.keyFunctionalTextColor)
+        IconButton(
+            onClick = { onIntent(KeyboardIntent.OpenQuickSettings) },
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Settings,
+                contentDescription = "Keyboard Settings",
+                tint = theme.keyFunctionalTextColor,
+                modifier = Modifier.size(18.dp)
+            )
         }
+
+        IconButton(
+            onClick = { onIntent(KeyboardIntent.HideKeyboard) },
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.KeyboardHide,
+                contentDescription = "Hide keyboard",
+                tint = theme.keyFunctionalTextColor,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ToolbarPill(
+    text: String,
+    accent: Color,
+    theme: KeyboardTheme,
+    highlighted: Boolean,
+    onClick: () -> Unit
+) {
+    val bg = if (highlighted) accent.copy(alpha = 0.14f) else theme.keyBgColor
+    val border = if (highlighted) accent.copy(alpha = 0.42f) else theme.keyBorderColor
+    val textColor = if (highlighted) accent else theme.keyTextColor
+
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(bg)
+            .border(0.75.dp, border, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = textColor,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }

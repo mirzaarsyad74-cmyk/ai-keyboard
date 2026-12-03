@@ -5,16 +5,27 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.outlined.EmojiEmotions
+import androidx.compose.material.icons.rounded.KeyboardCapslock
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Done
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,6 +42,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.boundsInRoot
@@ -47,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.supakeyboard.neuralkey.ime.haptics.HapticManager
 import com.supakeyboard.neuralkey.ime.mvi.KeyboardIntent
+import com.supakeyboard.neuralkey.ime.theme.KeyboardTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -58,6 +71,7 @@ import kotlin.math.abs
  * lands within this margin around a key, is always treated as a tap on the original key.
  */
 internal const val KEY_TAP_SLOP_DP = 8f
+private const val LONG_PRESS_DELAY_MS = 380L
 
 @Composable
 fun RowScope.KeyView(
@@ -68,12 +82,19 @@ fun RowScope.KeyView(
     hapticIntensity: Int,
     activeModelName: String?,
     imeAction: Int,
-    theme: com.supakeyboard.neuralkey.ime.theme.KeyboardTheme,
+    theme: KeyboardTheme,
     onIntent: (KeyboardIntent) -> Unit,
     onCharacterKeyBoundsChanged: ((Char, Rect) -> Unit)? = null,
     onGlideUpdate: ((Char, Offset) -> Unit)? = null,
     onGlideFinish: (() -> Unit)? = null,
-    onGlideCancel: (() -> Unit)? = null
+    onGlideCancel: (() -> Unit)? = null,
+    onKeyPopupStateChanged: ((KeyPopupState?) -> Unit)? = null,
+    onLongPressDragOffsetChanged: ((Float) -> Unit)? = null,
+    selectedLongPressIndex: Int = 0,
+    isAiConfigured: Boolean = false,
+    showKeyBorders: Boolean = true,
+    showKeyPreviewPopup: Boolean = true,
+    spacebarLanguageLabel: String = "English"
 ) {
     if (key.type == KeyType.SPACER) {
         androidx.compose.foundation.layout.Spacer(
@@ -90,15 +111,17 @@ fun RowScope.KeyView(
 
     var isPressed by remember { mutableStateOf(false) }
     var backspaceJob by remember { mutableStateOf<Job?>(null) }
+    var longPressJob by remember { mutableStateOf<Job?>(null) }
     var keyRootPosition by remember { mutableStateOf(Offset.Zero) }
+    var keyBounds by remember { mutableStateOf(Rect.Zero) }
 
-    // Spacebar cursor trackpad drag accumulator
+    // Spacebar cursor trackpad drag & backspace swipe-delete accumulator
     var accumulatedDragX by remember { mutableFloatStateOf(0f) }
     val dragStepThresholdPx = with(LocalDensity.current) { 12.dp.toPx() }
+    val swipeWordDeleteStepPx = with(LocalDensity.current) { 26.dp.toPx() }
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.95f else 1.0f,
-        // Critically damped and stiff: instant press-in, crisp release with no wobble.
+        targetValue = if (isPressed) 0.96f else 1.0f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 2500f),
         label = "keyScale"
     )
@@ -107,24 +130,26 @@ fun RowScope.KeyView(
     val isAlphabeticKey = key.type == KeyType.CHARACTER &&
         key.primaryText.length == 1 &&
         key.primaryText[0].isLetter()
+    val showPreviewPopup = isPressed && key.type == KeyType.CHARACTER && !key.isFunctional
 
-    // Dynamic background colors from active theme
+    val enterTintColor = theme.accentPrimary
+    val onAccentColor = if (enterTintColor.luminance() > 0.45f) Color(0xFF101318) else Color.White
+
+    // Gboard-style background colors (supports borderless clean look when showKeyBorders == false)
     val keyBgColor = when {
         key.type == KeyType.SHIFT && (isShifted || isCapsLocked) -> theme.accentPrimary
-        key.type == KeyType.ENTER -> when (imeAction) {
-            EditorInfo.IME_ACTION_SEARCH -> Color(0xFF0284C7)
-            EditorInfo.IME_ACTION_SEND -> Color(0xFF10B981)
-            EditorInfo.IME_ACTION_GO -> theme.accentPrimary
-            else -> theme.keyFunctionalBgColor
-        }
+        key.type == KeyType.ENTER -> enterTintColor
         isPressed -> theme.keyPressedBgColor
+        !showKeyBorders && !key.isFunctional && key.type != KeyType.SPACE -> Color.Transparent
+        !showKeyBorders && key.type == KeyType.SPACE -> theme.keyBgColor.copy(alpha = 0.65f)
+        !showKeyBorders && key.isFunctional -> Color.Transparent
         key.isFunctional -> theme.keyFunctionalBgColor
         else -> theme.keyBgColor
     }
 
     val contentColor = when {
-        key.type == KeyType.SHIFT && (isShifted || isCapsLocked) -> Color.White
-        key.type == KeyType.ENTER -> Color.White
+        key.type == KeyType.SHIFT && (isShifted || isCapsLocked) -> onAccentColor
+        key.type == KeyType.ENTER -> onAccentColor
         key.isFunctional -> theme.keyFunctionalTextColor
         else -> theme.keyTextColor
     }
@@ -136,6 +161,9 @@ fun RowScope.KeyView(
     val latestGlideUpdate by rememberUpdatedState(onGlideUpdate)
     val latestGlideFinish by rememberUpdatedState(onGlideFinish)
     val latestGlideCancel by rememberUpdatedState(onGlideCancel)
+    val latestPopupChanged by rememberUpdatedState(onKeyPopupStateChanged)
+    val latestLongPressDrag by rememberUpdatedState(onLongPressDragOffsetChanged)
+    val latestLongPressIndex by rememberUpdatedState(selectedLongPressIndex)
 
     val activate: () -> Unit = {
         when (key.type) {
@@ -146,6 +174,7 @@ fun RowScope.KeyView(
             KeyType.SYMBOLS_PAGE_TOGGLE -> latestIntent(KeyboardIntent.SwitchSymbolsPage)
             KeyType.ENTER -> latestIntent(KeyboardIntent.KeyCodePress(android.view.KeyEvent.KEYCODE_ENTER))
             KeyType.SWITCH_IME -> latestIntent(KeyboardIntent.SwitchToNextIme)
+            KeyType.EMOJI -> latestIntent(KeyboardIntent.OpenEmojiPicker)
             KeyType.COMMA -> latestIntent(KeyboardIntent.KeyPress(","))
             KeyType.PERIOD -> latestIntent(KeyboardIntent.KeyPress("."))
             KeyType.BACKSPACE -> latestIntent(KeyboardIntent.DeleteBackwards)
@@ -153,6 +182,18 @@ fun RowScope.KeyView(
         }
     }
     val latestActivate by rememberUpdatedState(activate)
+
+    val resolvedLongPressChars = remember(key.longPressChars, isShifted, isCapsLocked) {
+        if (isShifted || isCapsLocked) {
+            key.longPressChars.map { ch ->
+                if (ch.length == 1 && ch[0].isLetter()) ch.uppercase() else ch
+            }
+        } else {
+            key.longPressChars
+        }
+    }
+
+    val keyShape = if (key.type == KeyType.ENTER) RoundedCornerShape(22.dp) else RoundedCornerShape(8.dp)
 
     // The outer box owns the FULL key tile (no padding, no scale) so neighbouring keys tile the grid
     // with zero dead zones and the hit area never shrinks while pressed. Visuals live in the inner box.
@@ -162,6 +203,7 @@ fun RowScope.KeyView(
             .fillMaxHeight()
             .onGloballyPositioned { coords ->
                 keyRootPosition = coords.positionInRoot()
+                keyBounds = coords.boundsInRoot()
                 if (isAlphabeticKey) {
                     onCharacterKeyBoundsChanged?.invoke(
                         key.primaryText[0].lowercaseChar(),
@@ -173,13 +215,14 @@ fun RowScope.KeyView(
                 contentDescription = when (key.type) {
                     KeyType.BACKSPACE -> "Backspace"
                     KeyType.SWITCH_IME -> "Switch keyboard"
+                    KeyType.EMOJI -> "Emoji"
                     KeyType.SPACE -> "Space"
                     KeyType.ENTER -> "Enter"
                     else -> displayText
                 }
                 onClick { latestActivate(); true }
             }
-            .pointerInput(key) {
+            .pointerInput(key, resolvedLongPressChars) {
                 val tapSlop = KEY_TAP_SLOP_DP.dp.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -189,7 +232,36 @@ fun RowScope.KeyView(
                     var released = false
                     var wasDragged = false
                     var tracking = false
+                    var longPressTriggered = false
                     accumulatedDragX = 0f
+
+                    if (showKeyPreviewPopup && key.type == KeyType.CHARACTER && !key.isFunctional) {
+                        latestPopupChanged?.invoke(
+                            KeyPopupState(
+                                label = latestDisplay,
+                                keyBoundsInRoot = keyBounds,
+                                longPressOptions = emptyList()
+                            )
+                        )
+                    }
+
+                    if (resolvedLongPressChars.isNotEmpty()) {
+                        longPressJob = scope.launch {
+                            delay(LONG_PRESS_DELAY_MS)
+                            if (isActive && !tracking && !wasDragged) {
+                                longPressTriggered = true
+                                hapticManager.performCursorTick(view, latestHaptics)
+                                latestPopupChanged?.invoke(
+                                    KeyPopupState(
+                                        label = resolvedLongPressChars.first(),
+                                        keyBoundsInRoot = keyBounds,
+                                        longPressOptions = resolvedLongPressChars
+                                    )
+                                )
+                            }
+                        }
+                    }
+
                     try {
                         hapticManager.performKeyTap(view, latestHaptics, latestIntensity)
                         if (key.type == KeyType.BACKSPACE) {
@@ -208,7 +280,6 @@ fun RowScope.KeyView(
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            // A system gesture or another handler may cancel this key.
                             if (change.isConsumed) break
                             if (!change.pressed) {
                                 released = true
@@ -216,7 +287,24 @@ fun RowScope.KeyView(
                                 break
                             }
                             val position = change.position
-                            if (key.type == KeyType.SPACE) {
+                            if (longPressTriggered) {
+                                latestLongPressDrag?.invoke(position.x - downPosition.x)
+                                change.consume()
+                            } else if (key.type == KeyType.BACKSPACE) {
+                                // Gboard-style swipe left on Backspace to delete whole words smoothly
+                                accumulatedDragX += change.positionChange().x
+                                if (accumulatedDragX <= -swipeWordDeleteStepPx) {
+                                    wasDragged = true
+                                    backspaceJob?.cancel()
+                                    backspaceJob = null
+                                    while (accumulatedDragX <= -swipeWordDeleteStepPx) {
+                                        accumulatedDragX += swipeWordDeleteStepPx
+                                        latestIntent(KeyboardIntent.SwipeDeleteWord)
+                                        hapticManager.performCursorTick(view, latestHaptics)
+                                    }
+                                }
+                                change.consume()
+                            } else if (key.type == KeyType.SPACE) {
                                 accumulatedDragX += change.positionChange().x
                                 if (abs(accumulatedDragX) >= dragStepThresholdPx) {
                                     wasDragged = true
@@ -227,15 +315,14 @@ fun RowScope.KeyView(
                                 }
                                 change.consume()
                             } else if (isAlphabeticKey && latestGlideUpdate != null) {
-                                // Letters: once the finger really leaves the key (beyond the tap slop) the grid
-                                // tracks the keys it crosses. On release it decides between a glide word and
-                                // committing the key under the finger (Gboard-style slide-to-correct).
                                 val outsideKey = position.x !in 0f..size.width.toFloat() ||
                                     position.y !in 0f..size.height.toFloat()
                                 val travelled = (position - downPosition).getDistance()
                                 if (tracking || (outsideKey && travelled > tapSlop)) {
                                     tracking = true
                                     isPressed = false
+                                    longPressJob?.cancel()
+                                    latestPopupChanged?.invoke(null)
                                     latestGlideUpdate?.invoke(
                                         key.primaryText[0].lowercaseChar(),
                                         keyRootPosition + position
@@ -243,24 +330,33 @@ fun RowScope.KeyView(
                                     change.consume()
                                 }
                             } else {
-                                // Other keys: forgive small drifts, cancel only when clearly slid away.
                                 val withinTolerance = position.x in -tapSlop..(size.width + tapSlop) &&
                                     position.y in -tapSlop..(size.height + tapSlop)
-                                if (!withinTolerance) break
+                                if (!withinTolerance) {
+                                    longPressJob?.cancel()
+                                    break
+                                }
                             }
                         }
                         if (released) {
-                            if (tracking) {
+                            if (longPressTriggered) {
+                                val chosen = resolvedLongPressChars.getOrElse(latestLongPressIndex) {
+                                    resolvedLongPressChars.first()
+                                }
+                                latestIntent(KeyboardIntent.KeyPress(chosen))
+                            } else if (tracking) {
                                 latestGlideFinish?.invoke()
                             } else if (!wasDragged && key.type != KeyType.BACKSPACE) {
                                 latestActivate()
                             }
                         }
                     } finally {
-                        // Also runs on ACTION_CANCEL, navigation, mode changes and disposal.
                         isPressed = false
                         backspaceJob?.cancel()
                         backspaceJob = null
+                        longPressJob?.cancel()
+                        longPressJob = null
+                        latestPopupChanged?.invoke(null)
                         if (tracking && !released) {
                             latestGlideCancel?.invoke()
                         }
@@ -274,40 +370,94 @@ fun RowScope.KeyView(
                 .fillMaxSize()
                 .padding(horizontal = 2.5.dp, vertical = 3.5.dp)
                 .scale(scale)
-                .clip(RoundedCornerShape(8.dp))
-                .background(keyBgColor),
+                .clip(keyShape)
+                .background(keyBgColor)
+                .then(
+                    if (showKeyBorders && theme.keyBorderColor != Color.Transparent) {
+                        Modifier.border(0.75.dp, theme.keyBorderColor, keyShape)
+                    } else {
+                        Modifier
+                    }
+                ),
             contentAlignment = Alignment.Center
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                // Secondary hint (e.g. number above top row)
-                if (key.secondaryText != null) {
-                    Text(
-                        text = key.secondaryText,
-                        fontSize = 9.sp,
-                        color = theme.keySecondaryTextColor,
-                        lineHeight = 10.sp
-                    )
-                }
+            // Top-right subtle secondary hint (like Gboard's 1..0 hints on Q..P)
+            if (key.secondaryText != null) {
+                Text(
+                    text = key.secondaryText,
+                    fontSize = 9.sp,
+                    color = theme.keySecondaryTextColor,
+                    lineHeight = 10.sp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 3.dp, end = 4.dp)
+                )
+            }
 
-                if (key.type == KeyType.SPACE) {
-                    val label = activeModelName?.let { "⚡ $it" } ?: "NeuralKey"
+            when (key.type) {
+                KeyType.SPACE -> {
+                    val label = if (isAiConfigured) "$spacebarLanguageLabel  •  Gemini" else spacebarLanguageLabel
                     Text(
                         text = label,
-                        fontSize = 11.sp,
-                        color = theme.accentPrimary.copy(alpha = 0.85f),
-                        fontWeight = FontWeight.Medium,
+                        fontSize = 11.5.sp,
+                        color = theme.keySecondaryTextColor,
+                        fontWeight = FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                } else {
+                }
+                KeyType.SHIFT -> {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardCapslock,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                KeyType.BACKSPACE -> {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Backspace,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                KeyType.SWITCH_IME -> {
+                    Icon(
+                        imageVector = Icons.Rounded.Language,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                KeyType.EMOJI -> {
+                    Icon(
+                        imageVector = Icons.Outlined.EmojiEmotions,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                KeyType.ENTER -> {
+                    val icon = when (imeAction) {
+                        EditorInfo.IME_ACTION_SEARCH -> Icons.Rounded.Search
+                        EditorInfo.IME_ACTION_SEND -> Icons.AutoMirrored.Rounded.Send
+                        EditorInfo.IME_ACTION_DONE -> Icons.Rounded.Done
+                        EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_NEXT -> Icons.AutoMirrored.Rounded.ArrowForward
+                        else -> Icons.AutoMirrored.Rounded.KeyboardReturn
+                    }
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                else -> {
                     Text(
                         text = displayText,
-                        fontSize = if (key.isFunctional) 14.sp else 19.sp,
-                        fontWeight = if (key.isFunctional) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = if (key.isFunctional) 14.sp else 20.sp,
+                        fontWeight = if (key.isFunctional) FontWeight.Medium else FontWeight.Normal,
                         color = contentColor,
                         maxLines = 1,
                         overflow = TextOverflow.Clip
@@ -317,3 +467,9 @@ fun RowScope.KeyView(
         }
     }
 }
+
+data class KeyPopupState(
+    val label: String,
+    val keyBoundsInRoot: Rect,
+    val longPressOptions: List<String> = emptyList()
+)

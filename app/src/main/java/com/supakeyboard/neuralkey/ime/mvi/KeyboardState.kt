@@ -4,9 +4,13 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import com.supakeyboard.neuralkey.data.db.entity.OpenRouterModelEntity
 import com.supakeyboard.neuralkey.data.db.entity.UserPromptEntity
+import com.supakeyboard.neuralkey.data.network.GeminiApiClient
+import com.supakeyboard.neuralkey.data.preferences.AiProvider
+import com.supakeyboard.neuralkey.data.preferences.KeyboardHeightPreset
 import com.supakeyboard.neuralkey.ime.clipboard.ClipboardItem
 import com.supakeyboard.neuralkey.ime.media.GifStickerItem
 import com.supakeyboard.neuralkey.ime.media.MediaTabCategory
+import com.supakeyboard.neuralkey.ime.typing.FancyFontStyle
 import com.supakeyboard.neuralkey.ime.voice.VoiceAudioEngine
 import com.supakeyboard.neuralkey.ime.voice.VoiceModelOption
 
@@ -155,6 +159,66 @@ sealed interface KeyboardMode {
         val initialQuery: String = "",
         val initialCategory: MediaTabCategory = MediaTabCategory.GIFS
     ) : KeyboardMode
+
+    /**
+     * Gboard-style categorized Emoji picker panel.
+     */
+    @Immutable
+    object EmojiPickerMode : KeyboardMode
+
+    /**
+     * Human-friendly 1-tap Tone Changer & Grammar Fix quick sheet.
+     */
+    @Immutable
+    data class ToneQuickMode(
+        val draftText: String = ""
+    ) : KeyboardMode
+
+    /**
+     * Easy 4-column visual Quick Settings tile grid inside the keyboard.
+     */
+    @Immutable
+    object QuickSettingsMode : KeyboardMode
+
+    /**
+     * Inline quick Theme picker inside the keyboard.
+     */
+    @Immutable
+    object QuickThemeMode : KeyboardMode
+
+    /**
+     * Live Gboard-style visual keyboard height & size adjuster.
+     */
+    @Immutable
+    object ResizeMode : KeyboardMode
+
+    /**
+     * Gboard-style text editing & cursor selection pad.
+     */
+    @Immutable
+    data class TextEditMode(
+        val isSelecting: Boolean = false
+    ) : KeyboardMode
+
+    /**
+     * Fancy Unicode text & font style chooser.
+     */
+    @Immutable
+    object FancyFontMode : KeyboardMode
+
+    /**
+     * Inline keyboard language / dictionary switcher.
+     */
+    @Immutable
+    object LanguagePickerMode : KeyboardMode
+}
+
+@Immutable
+enum class TextEditCommand {
+    LEFT, RIGHT, UP, DOWN,
+    LINE_START, LINE_END,
+    SELECT_ALL, CUT, COPY, PASTE,
+    DELETE, TOGGLE_SELECT
 }
 
 @Immutable
@@ -228,6 +292,49 @@ sealed interface KeyboardIntent {
     data class CommitGifSticker(val item: GifStickerItem) : KeyboardIntent
     data class UpdateTargetContext(val packageName: String?, val inputType: Int, val imeAction: Int) : KeyboardIntent
     data class DraftChanged(val draftText: String) : KeyboardIntent
+    object OpenEmojiPicker : KeyboardIntent
+    object CloseEmojiPicker : KeyboardIntent
+    data class CommitEmoji(val emoji: String) : KeyboardIntent
+    object QuickFixGrammar : KeyboardIntent
+    object OpenToneMenu : KeyboardIntent
+    object CloseToneMenu : KeyboardIntent
+    object OpenSettingsApp : KeyboardIntent
+    object OpenQuickSettings : KeyboardIntent
+    object CloseQuickSettings : KeyboardIntent
+    object OpenQuickThemePicker : KeyboardIntent
+    object CloseQuickThemePicker : KeyboardIntent
+    data class SelectTheme(val themeId: String) : KeyboardIntent
+    object ToggleAutoCapitalize : KeyboardIntent
+    object ToggleVibrate : KeyboardIntent
+    object ToggleNumberRow : KeyboardIntent
+    object ToggleKeyBorders : KeyboardIntent
+    object ToggleSuggestions : KeyboardIntent
+    object ToggleAutoCorrect : KeyboardIntent
+    object ToggleGlideTyping : KeyboardIntent
+    object ToggleEmojiKey : KeyboardIntent
+    object ToggleSound : KeyboardIntent
+    object CycleKeyboardHeight : KeyboardIntent
+    object OpenResizeMode : KeyboardIntent
+    object CloseResizeMode : KeyboardIntent
+    data class UpdateHeightScale(val scale: Float) : KeyboardIntent
+    object ResetKeyboardSize : KeyboardIntent
+    object ToggleFloatingMode : KeyboardIntent
+    data class UpdateFloatingPosition(val x: Float, val y: Float) : KeyboardIntent
+    object OpenTextEditMode : KeyboardIntent
+    object CloseTextEditMode : KeyboardIntent
+    data class TextEditAction(val command: TextEditCommand) : KeyboardIntent
+    object ToggleDoubleSpacePeriod : KeyboardIntent
+    object ToggleKeyPreviewPopup : KeyboardIntent
+    object ToggleKeyMemory : KeyboardIntent
+    object ToggleNextWordPrediction : KeyboardIntent
+    object SwipeDeleteWord : KeyboardIntent
+    object OpenFancyFontPanel : KeyboardIntent
+    object CloseFancyFontPanel : KeyboardIntent
+    data class SelectFancyFont(val style: FancyFontStyle) : KeyboardIntent
+    data class ConvertDraftToFancyFont(val style: FancyFontStyle) : KeyboardIntent
+    object OpenLanguagePicker : KeyboardIntent
+    object CloseLanguagePicker : KeyboardIntent
+    data class SelectLanguage(val code: String) : KeyboardIntent
 }
 
 /**
@@ -258,7 +365,7 @@ data class KeyboardUiState(
     val hapticEnabled: Boolean = true,
     val hapticIntensity: Int = 70,
     val freeModelsOnly: Boolean = false,
-    val currentTheme: com.supakeyboard.neuralkey.ime.theme.KeyboardTheme = com.supakeyboard.neuralkey.ime.theme.KeyboardThemes.CYBERPUNK_NEON,
+    val currentTheme: com.supakeyboard.neuralkey.ime.theme.KeyboardTheme = com.supakeyboard.neuralkey.ime.theme.KeyboardThemes.SYSTEM_DYNAMIC,
     val suggestions: List<String> = emptyList(),
     val suggestionsEnabled: Boolean = true,
     val autoCorrectionEnabled: Boolean = true,
@@ -266,6 +373,27 @@ data class KeyboardUiState(
     val nextWordPredictionEnabled: Boolean = true,
     val glideTypingEnabled: Boolean = true,
     val liveTranscriptEnabled: Boolean = true,
+    val showNumberRow: Boolean = false,
+    val showEmojiKey: Boolean = true,
+    val autoCapitalizeEnabled: Boolean = true,
+    val showKeyBorders: Boolean = true,
+    val showKeyPreviewPopup: Boolean = true,
+    val keyboardHeightPreset: KeyboardHeightPreset = KeyboardHeightPreset.NORMAL,
+    val keyboardHeightScale: Float = 1.0f,
+    val isFloatingMode: Boolean = false,
+    val floatingOffsetXPx: Float = -1f,
+    val floatingOffsetYPx: Float = -1f,
+    val forceSplitKeyboard: Boolean = false,
+    val doubleSpacePeriodEnabled: Boolean = true,
+    val activeFontStyle: FancyFontStyle = FancyFontStyle.NORMAL,
+    val activeLanguageCode: String = "en",
+    val enabledLanguageCodes: Set<String> = setOf("en"),
+    val bilingualSuggestionsEnabled: Boolean = true,
+    val soundEnabled: Boolean = false,
+    val aiProvider: AiProvider = AiProvider.GEMINI_DIRECT,
+    val geminiModelId: String = GeminiApiClient.DEFAULT_MODEL_ID,
+    val isAiConfigured: Boolean = false,
+    val recentEmojis: List<String> = emptyList(),
     val oneHandedMode: OneHandedMode = OneHandedMode.OFF,
     val splitKeyboardOnFold: Boolean = true,
     val isSensitiveField: Boolean = false,

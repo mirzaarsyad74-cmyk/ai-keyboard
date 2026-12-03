@@ -8,6 +8,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.supakeyboard.neuralkey.NeuralKeyApplication
 import com.supakeyboard.neuralkey.data.db.entity.UserPromptEntity
+import com.supakeyboard.neuralkey.data.network.GeminiApiClient
+import com.supakeyboard.neuralkey.data.preferences.AiProvider
 import com.supakeyboard.neuralkey.ime.clipboard.ClipboardHistoryManager
 import com.supakeyboard.neuralkey.ime.clipboard.ClipboardImageStore
 import com.supakeyboard.neuralkey.ime.clipboard.ClipboardItem
@@ -19,6 +21,7 @@ import com.supakeyboard.neuralkey.ime.mvi.OneHandedMode
 import com.supakeyboard.neuralkey.ime.mvi.VoiceTransformMode
 import com.supakeyboard.neuralkey.ime.persona.AppPersonaEngine
 import com.supakeyboard.neuralkey.ime.theme.KeyboardThemes
+import com.supakeyboard.neuralkey.ime.typing.FancyFontStyle
 import com.supakeyboard.neuralkey.ime.voice.VoiceAudioEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -177,6 +180,98 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
                     _uiState.update { it.copy(currentTheme = theme) }
                 }
             }
+            viewModelScope.launch {
+                prefs.showNumberRow.collect { show ->
+                    _uiState.update { it.copy(showNumberRow = show) }
+                }
+            }
+            viewModelScope.launch {
+                prefs.showEmojiKey.collect { show ->
+                    _uiState.update { it.copy(showEmojiKey = show) }
+                }
+            }
+            viewModelScope.launch {
+                prefs.aiProvider.collect { provider ->
+                    _uiState.update { it.copy(aiProvider = provider) }
+                    refreshAiConfiguredStatus()
+                }
+            }
+            viewModelScope.launch {
+                prefs.geminiModelId.collect { modelId ->
+                    _uiState.update { it.copy(geminiModelId = modelId) }
+                }
+            }
+            viewModelScope.launch {
+                prefs.autoCapitalizeEnabled.collect { enabled ->
+                    _uiState.update { it.copy(autoCapitalizeEnabled = enabled) }
+                }
+            }
+            viewModelScope.launch {
+                prefs.showKeyBorders.collect { show ->
+                    _uiState.update { it.copy(showKeyBorders = show) }
+                }
+            }
+            viewModelScope.launch {
+                prefs.showKeyPreviewPopup.collect { show ->
+                    _uiState.update { it.copy(showKeyPreviewPopup = show) }
+                }
+            }
+            viewModelScope.launch {
+                prefs.keyboardHeightPreset.collect { preset ->
+                    _uiState.update { it.copy(keyboardHeightPreset = preset) }
+                }
+            }
+            viewModelScope.launch {
+                prefs.soundFeedbackEnabled.collect { enabled ->
+                    _uiState.update { it.copy(soundEnabled = enabled) }
+                }
+            }
+            viewModelScope.launch {
+                prefs.keyboardHeightScale.collect { scale ->
+                    _uiState.update { it.copy(keyboardHeightScale = scale) }
+                }
+            }
+            viewModelScope.launch {
+                prefs.isFloatingMode.collect { floating ->
+                    _uiState.update { it.copy(isFloatingMode = floating) }
+                }
+            }
+            viewModelScope.launch {
+                prefs.floatingOffsetX.collect { x ->
+                    _uiState.update { it.copy(floatingOffsetXPx = x) }
+                }
+            }
+            viewModelScope.launch {
+                prefs.floatingOffsetY.collect { y ->
+                    _uiState.update { it.copy(floatingOffsetYPx = y) }
+                }
+            }
+            viewModelScope.launch {
+                prefs.forceSplitKeyboard.collect { forced ->
+                    _uiState.update { it.copy(forceSplitKeyboard = forced) }
+                }
+            }
+            viewModelScope.launch {
+                prefs.doubleSpacePeriodEnabled.collect { enabled ->
+                    _uiState.update { it.copy(doubleSpacePeriodEnabled = enabled) }
+                }
+            }
+            viewModelScope.launch {
+                prefs.activeLanguageCode.collect { code ->
+                    _uiState.update { it.copy(activeLanguageCode = code) }
+                }
+            }
+            viewModelScope.launch {
+                prefs.enabledLanguageCodes.collect { codes ->
+                    _uiState.update { it.copy(enabledLanguageCodes = codes) }
+                }
+            }
+            viewModelScope.launch {
+                prefs.bilingualSuggestionsEnabled.collect { enabled ->
+                    _uiState.update { it.copy(bilingualSuggestionsEnabled = enabled) }
+                }
+            }
+            refreshAiConfiguredStatus()
         } else {
             Log.w(TAG, "Repository or Preferences not available; skipping flow observation")
         }
@@ -270,6 +365,10 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { if (it.isCapsLocked) it else it.copy(isShifted = false) }
     }
 
+    fun setAutoShift(shifted: Boolean) {
+        _uiState.update { if (it.isCapsLocked) it else it.copy(isShifted = shifted) }
+    }
+
     // ── State-mutating intent handlers ──────────────────────────────
 
     private var lastShiftTap = 0L
@@ -309,10 +408,252 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleSplitLayout() {
-        val next = !_uiState.value.splitKeyboardOnFold
-        _uiState.update { it.copy(splitKeyboardOnFold = next) }
+        val nextForce = !_uiState.value.forceSplitKeyboard
+        _uiState.update { it.copy(forceSplitKeyboard = nextForce, splitKeyboardOnFold = nextForce || it.splitKeyboardOnFold) }
         val prefs = preferences ?: return
-        viewModelScope.launch { prefs.setSplitKeyboardOnFold(next) }
+        viewModelScope.launch { prefs.setForceSplitKeyboard(nextForce) }
+    }
+
+    fun refreshAiConfiguredStatus() {
+        val storage = app?.secureKeyStorage ?: return
+        val configured = storage.hasGeminiApiKey() || storage.hasApiKey()
+        _uiState.update { it.copy(isAiConfigured = configured) }
+    }
+
+    fun openEmojiPicker() {
+        _uiState.update { it.copy(mode = KeyboardMode.EmojiPickerMode) }
+    }
+
+    fun closeEmojiPicker() {
+        _uiState.update { it.copy(mode = KeyboardMode.TypingMode()) }
+    }
+
+    fun recordRecentEmoji(emoji: String) {
+        _uiState.update { state ->
+            val updated = (listOf(emoji) + state.recentEmojis.filter { it != emoji }).take(24)
+            state.copy(recentEmojis = updated)
+        }
+    }
+
+    fun openToneMenu(draft: String) {
+        refreshAiConfiguredStatus()
+        _uiState.update {
+            it.copy(
+                currentDraft = draft,
+                mode = KeyboardMode.ToneQuickMode(draftText = draft)
+            )
+        }
+    }
+
+    fun closeToneMenu() {
+        _uiState.update { it.copy(mode = KeyboardMode.TypingMode()) }
+    }
+
+    fun quickFixGrammar(draft: String) {
+        val instruction = "Fix all spelling, grammar, and punctuation mistakes in this message while keeping the exact meaning and casual/formal tone intact."
+        startAIStreaming(instruction, draft)
+    }
+
+    fun openQuickSettings() {
+        refreshAiConfiguredStatus()
+        _uiState.update { it.copy(mode = KeyboardMode.QuickSettingsMode) }
+    }
+
+    fun closeQuickSettings() {
+        _uiState.update { it.copy(mode = KeyboardMode.TypingMode()) }
+    }
+
+    fun openQuickThemePicker() {
+        _uiState.update { it.copy(mode = KeyboardMode.QuickThemeMode) }
+    }
+
+    fun closeQuickThemePicker() {
+        _uiState.update { it.copy(mode = KeyboardMode.QuickSettingsMode) }
+    }
+
+    fun selectTheme(themeId: String) {
+        val theme = KeyboardThemes.getTheme(themeId)
+        _uiState.update { it.copy(currentTheme = theme) }
+        val prefs = preferences ?: return
+        viewModelScope.launch { prefs.setSelectedTheme(themeId) }
+    }
+
+    fun toggleAutoCapitalize() {
+        val next = !_uiState.value.autoCapitalizeEnabled
+        _uiState.update { it.copy(autoCapitalizeEnabled = next) }
+        preferences?.let { p -> viewModelScope.launch { p.setAutoCapitalizeEnabled(next) } }
+    }
+
+    fun toggleVibrate() {
+        val next = !_uiState.value.hapticEnabled
+        _uiState.update { it.copy(hapticEnabled = next) }
+        preferences?.let { p -> viewModelScope.launch { p.setHapticFeedbackEnabled(next) } }
+    }
+
+    fun toggleNumberRow() {
+        val next = !_uiState.value.showNumberRow
+        _uiState.update { it.copy(showNumberRow = next) }
+        preferences?.let { p -> viewModelScope.launch { p.setShowNumberRow(next) } }
+    }
+
+    fun toggleKeyBorders() {
+        val next = !_uiState.value.showKeyBorders
+        _uiState.update { it.copy(showKeyBorders = next) }
+        preferences?.let { p -> viewModelScope.launch { p.setShowKeyBorders(next) } }
+    }
+
+    fun toggleSuggestions() {
+        val next = !_uiState.value.suggestionsEnabled
+        _uiState.update { it.copy(suggestionsEnabled = next, suggestions = if (next) it.suggestions else emptyList()) }
+        preferences?.let { p -> viewModelScope.launch { p.setSuggestionsEnabled(next) } }
+    }
+
+    fun toggleAutoCorrect() {
+        val next = !_uiState.value.autoCorrectionEnabled
+        _uiState.update { it.copy(autoCorrectionEnabled = next) }
+        preferences?.let { p -> viewModelScope.launch { p.setAutoCorrectionEnabled(next) } }
+    }
+
+    fun toggleGlideTyping() {
+        val next = !_uiState.value.glideTypingEnabled
+        _uiState.update { it.copy(glideTypingEnabled = next) }
+        preferences?.let { p -> viewModelScope.launch { p.setGlideTypingEnabled(next) } }
+    }
+
+    fun toggleEmojiKey() {
+        val next = !_uiState.value.showEmojiKey
+        _uiState.update { it.copy(showEmojiKey = next) }
+        preferences?.let { p -> viewModelScope.launch { p.setShowEmojiKey(next) } }
+    }
+
+    fun toggleSound() {
+        val next = !_uiState.value.soundEnabled
+        _uiState.update { it.copy(soundEnabled = next) }
+        preferences?.let { p -> viewModelScope.launch { p.setSoundFeedbackEnabled(next) } }
+    }
+
+    fun cycleKeyboardHeight() {
+        val next = _uiState.value.keyboardHeightPreset.next()
+        _uiState.update { it.copy(keyboardHeightPreset = next, keyboardHeightScale = next.multiplier) }
+        preferences?.let { p ->
+            viewModelScope.launch {
+                p.setKeyboardHeightPreset(next)
+                p.setKeyboardHeightScale(next.multiplier)
+            }
+        }
+    }
+
+    fun openResizeMode() {
+        _uiState.update { it.copy(mode = KeyboardMode.ResizeMode) }
+    }
+
+    fun closeResizeMode() {
+        _uiState.update { it.copy(mode = KeyboardMode.TypingMode()) }
+    }
+
+    fun updateHeightScale(scale: Float) {
+        val clamped = scale.coerceIn(0.75f, 1.50f)
+        _uiState.update { it.copy(keyboardHeightScale = clamped) }
+        preferences?.let { p -> viewModelScope.launch { p.setKeyboardHeightScale(clamped) } }
+    }
+
+    fun resetKeyboardSize() {
+        _uiState.update { it.copy(keyboardHeightScale = 1.0f, keyboardHeightPreset = com.supakeyboard.neuralkey.data.preferences.KeyboardHeightPreset.NORMAL) }
+        preferences?.let { p ->
+            viewModelScope.launch {
+                p.setKeyboardHeightScale(1.0f)
+                p.setKeyboardHeightPreset(com.supakeyboard.neuralkey.data.preferences.KeyboardHeightPreset.NORMAL)
+            }
+        }
+    }
+
+    fun toggleFloatingMode() {
+        val next = !_uiState.value.isFloatingMode
+        _uiState.update { it.copy(isFloatingMode = next, mode = KeyboardMode.TypingMode()) }
+        preferences?.let { p -> viewModelScope.launch { p.setFloatingMode(next) } }
+    }
+
+    fun updateFloatingPosition(x: Float, y: Float) {
+        _uiState.update { it.copy(floatingOffsetXPx = x, floatingOffsetYPx = y) }
+        preferences?.let { p -> viewModelScope.launch { p.setFloatingPosition(x, y) } }
+    }
+
+    fun openTextEditMode() {
+        _uiState.update { it.copy(mode = KeyboardMode.TextEditMode(isSelecting = false)) }
+    }
+
+    fun closeTextEditMode() {
+        _uiState.update { it.copy(mode = KeyboardMode.TypingMode()) }
+    }
+
+    fun toggleTextEditSelecting() {
+        _uiState.update { state ->
+            val curr = state.mode as? KeyboardMode.TextEditMode ?: return@update state
+            state.copy(mode = curr.copy(isSelecting = !curr.isSelecting))
+        }
+    }
+
+    fun toggleDoubleSpacePeriod() {
+        val next = !_uiState.value.doubleSpacePeriodEnabled
+        _uiState.update { it.copy(doubleSpacePeriodEnabled = next) }
+        preferences?.let { p -> viewModelScope.launch { p.setDoubleSpacePeriodEnabled(next) } }
+    }
+
+    fun toggleKeyPreviewPopup() {
+        val next = !_uiState.value.showKeyPreviewPopup
+        _uiState.update { it.copy(showKeyPreviewPopup = next) }
+        preferences?.let { p -> viewModelScope.launch { p.setShowKeyPreviewPopup(next) } }
+    }
+
+    fun toggleKeyMemory() {
+        val next = !_uiState.value.keyMemoryEnabled
+        _uiState.update { it.copy(keyMemoryEnabled = next) }
+        runCatching { NeuralKeyApplication.instance.suggestionEngine?.keyMemoryEnabled = next }
+        preferences?.let { p -> viewModelScope.launch { p.setKeyMemoryEnabled(next) } }
+    }
+
+    fun toggleNextWordPrediction() {
+        val next = !_uiState.value.nextWordPredictionEnabled
+        _uiState.update { it.copy(nextWordPredictionEnabled = next) }
+        runCatching { NeuralKeyApplication.instance.suggestionEngine?.nextWordPredictionEnabled = next }
+        preferences?.let { p -> viewModelScope.launch { p.setNextWordPredictionEnabled(next) } }
+    }
+
+    fun openFancyFontPanel() {
+        _uiState.update { it.copy(mode = KeyboardMode.FancyFontMode) }
+    }
+
+    fun closeFancyFontPanel() {
+        _uiState.update { it.copy(mode = KeyboardMode.TypingMode()) }
+    }
+
+    fun selectFancyFont(style: FancyFontStyle) {
+        _uiState.update { it.copy(activeFontStyle = style, mode = KeyboardMode.TypingMode()) }
+    }
+
+    fun openLanguagePicker() {
+        _uiState.update { it.copy(mode = KeyboardMode.LanguagePickerMode) }
+    }
+
+    fun closeLanguagePicker() {
+        _uiState.update { it.copy(mode = KeyboardMode.TypingMode()) }
+    }
+
+    fun selectLanguage(code: String) {
+        _uiState.update { it.copy(activeLanguageCode = code, mode = KeyboardMode.TypingMode()) }
+        preferences?.let { p -> viewModelScope.launch { p.setActiveLanguageCode(code) } }
+    }
+
+    fun cycleEnabledLanguage(): String? {
+        val state = _uiState.value
+        val ordered = com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog.languages
+            .map { it.code }
+            .filter { it in state.enabledLanguageCodes }
+        if (ordered.size <= 1) return null
+        val idx = ordered.indexOf(state.activeLanguageCode)
+        val next = ordered[(idx + 1) % ordered.size]
+        selectLanguage(next)
+        return next
     }
 
     fun openAIMenu(draft: String) {
@@ -710,7 +1051,14 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
 
     fun startAIStreaming(promptInstruction: String, draftText: String) {
         val repo = repository ?: return
-        val modelName = _uiState.value.activeModel?.name ?: "OpenRouter AI"
+        refreshAiConfiguredStatus()
+        val stateSnap = _uiState.value
+        val modelName = if (stateSnap.aiProvider == AiProvider.GEMINI_DIRECT) {
+            GeminiApiClient.CURATED_MODELS.firstOrNull { it.id == stateSnap.geminiModelId }?.displayName
+                ?: "Gemini 2.5 Flash"
+        } else {
+            stateSnap.activeModel?.name ?: "AI"
+        }
         lastAIRequest = LastAIRequest.Text(promptInstruction, draftText)
         _uiState.update {
             it.copy(

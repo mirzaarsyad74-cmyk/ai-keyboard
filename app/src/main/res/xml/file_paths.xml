@@ -3,6 +3,9 @@
     <cache-path
         name="gif_sticker_cache"
         path="gif_sticker_cache/" />
+    <cache-path
+        name="updates"
+        path="updates/" />
     <!-- Clipboard images & screenshots committed via InputConnectionCompat.commitContent -->
     <files-path
         name="clipboard_images"

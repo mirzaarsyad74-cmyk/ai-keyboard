@@ -60,7 +60,16 @@ class KeyboardLayoutTest {
             ),
             KeyboardMode.GifStickerMode(
                 initialQuery = "party"
-            )
+            ),
+            KeyboardMode.EmojiPickerMode,
+            KeyboardMode.ToneQuickMode(
+                draftText = "hi team"
+            ),
+            KeyboardMode.QuickSettingsMode,
+            KeyboardMode.QuickThemeMode,
+            KeyboardMode.ResizeMode,
+            KeyboardMode.TextEditMode(),
+            KeyboardMode.FancyFontMode
         )) {
             compose.runOnIdle { state.value = state.value.copy(mode = mode) }
             assertEquals((root.bottom - root.top).value, compose.onNodeWithTag("root").getUnclippedBoundsInRoot().let { (it.bottom - it.top).value }, 0.1f)
@@ -133,6 +142,7 @@ class KeyboardLayoutTest {
         assertTrue(KeyboardIntent.SelectSuggestion("hello") in intents)
         assertEquals(original, compose.onNodeWithContentDescription("q").getUnclippedBoundsInRoot())
         compose.onNodeWithContentDescription("Open AI Studio").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Keyboard Settings").assertIsDisplayed()
         compose.onNodeWithContentDescription("Hide keyboard").assertIsDisplayed()
         compose.runOnIdle { state.value = state.value.copy(suggestionsEnabled = false) }
         compose.onNodeWithText("hello").assertDoesNotExist()
@@ -149,7 +159,7 @@ class KeyboardLayoutTest {
             }
         }
         compose.onNodeWithText("hello").assertDoesNotExist()
-        compose.onNodeWithText("Choose AI model").assertIsDisplayed()
+        compose.onNodeWithText("✨ Connect Gemini").assertIsDisplayed()
     }
 
     @Test fun oneHandedModeCompactsKeysAndSupportsSwitchingSides() {
@@ -195,11 +205,123 @@ class KeyboardLayoutTest {
     }
 
     @Test fun themesAndEmailPromptsAreAvailable() {
-        assertEquals(15, KeyboardThemes.allThemes.size)
+        assertEquals(19, KeyboardThemes.allThemes.size)
+        assertTrue(KeyboardThemes.allThemes.any { it.id == "GBOARD_LIGHT" })
+        assertTrue(KeyboardThemes.allThemes.any { it.id == "GBOARD_DARK" })
+        assertTrue(KeyboardThemes.allThemes.any { it.id == "IOS_LIGHT" })
+        assertTrue(KeyboardThemes.allThemes.any { it.id == "IOS_DARK" })
         val prompts = UserPromptEntity.defaultPrompts()
         assertEquals(33, prompts.size)
         assertTrue(prompts.any { it.category == "Email & Drafts" && it.title.contains("Cold Outreach") })
         assertTrue(prompts.any { it.category == "Translation" && it.title == "Translate to Slovak" })
+    }
+
+    @Test fun gboardStyleEmojiAndQuickAiActionsDispatchExpectedIntents() {
+        val intents = mutableListOf<KeyboardIntent>()
+        compose.setContent {
+            MaterialTheme {
+                KeyboardRootView(KeyboardUiState(inputType = InputType.TYPE_CLASS_TEXT), intents::add)
+            }
+        }
+        compose.onNodeWithContentDescription("Emoji").assertIsDisplayed().performClick()
+        compose.onNodeWithText("✓ Fix Grammar").assertIsDisplayed().performClick()
+        compose.onNodeWithText("🎭 Tone").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Keyboard Settings").assertIsDisplayed().performClick()
+        assertTrue(KeyboardIntent.OpenEmojiPicker in intents)
+        assertTrue(KeyboardIntent.QuickFixGrammar in intents)
+        assertTrue(KeyboardIntent.OpenToneMenu in intents)
+        assertTrue(KeyboardIntent.OpenQuickSettings in intents)
+    }
+
+    @Test fun quickSettingsGridDispatchesToggleAndNavigationIntents() {
+        val intents = mutableListOf<KeyboardIntent>()
+        compose.setContent {
+            MaterialTheme {
+                KeyboardRootView(KeyboardUiState(mode = KeyboardMode.QuickSettingsMode), intents::add)
+            }
+        }
+        compose.onNodeWithText("Keyboard Settings").assertIsDisplayed()
+        compose.onNodeWithText("Floating").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Resize (100%)").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Text edit").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Auto capital").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("quick_settings_grid").performScrollToNode(hasText("Theme"))
+        compose.onNodeWithText("Theme").assertIsDisplayed().performClick()
+        assertTrue(KeyboardIntent.ToggleFloatingMode in intents)
+        assertTrue(KeyboardIntent.OpenResizeMode in intents)
+        assertTrue(KeyboardIntent.OpenTextEditMode in intents)
+        assertTrue(KeyboardIntent.ToggleAutoCapitalize in intents)
+        assertTrue(KeyboardIntent.OpenQuickThemePicker in intents)
+    }
+
+    @Test fun resizeAndTextEditAndFloatingModesDispatchExpectedIntents() {
+        val intents = mutableListOf<KeyboardIntent>()
+        val state = mutableStateOf(KeyboardUiState(mode = KeyboardMode.ResizeMode))
+        compose.setContent {
+            MaterialTheme {
+                KeyboardRootView(state.value, intents::add)
+            }
+        }
+        compose.onNodeWithText("150% Max").assertIsDisplayed().performClick()
+        compose.onNodeWithText("125% Tall").assertIsDisplayed().performClick()
+        compose.onNodeWithText("+5%").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Reset").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Done").assertIsDisplayed().performClick()
+        assertTrue(KeyboardIntent.UpdateHeightScale(1.50f) in intents)
+        assertTrue(KeyboardIntent.UpdateHeightScale(1.25f) in intents)
+        assertTrue(KeyboardIntent.ResetKeyboardSize in intents)
+        assertTrue(KeyboardIntent.CloseResizeMode in intents)
+
+        intents.clear()
+        compose.runOnIdle { state.value = KeyboardUiState(mode = KeyboardMode.TextEditMode()) }
+        compose.onNodeWithText("Text Editing").assertIsDisplayed()
+        compose.onNodeWithText("Select").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Copy").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Done").assertIsDisplayed().performClick()
+        assertTrue(KeyboardIntent.TextEditAction(com.supakeyboard.neuralkey.ime.mvi.TextEditCommand.TOGGLE_SELECT) in intents)
+        assertTrue(KeyboardIntent.TextEditAction(com.supakeyboard.neuralkey.ime.mvi.TextEditCommand.COPY) in intents)
+        assertTrue(KeyboardIntent.CloseTextEditMode in intents)
+
+        intents.clear()
+        compose.runOnIdle { state.value = KeyboardUiState(isFloatingMode = true) }
+        compose.onNodeWithText("Dock").assertIsDisplayed().performClick()
+        assertTrue(KeyboardIntent.ToggleFloatingMode in intents)
+    }
+
+    @Test fun floatingModeToggleInsideImeInsetsHostNeverCrashesFrameLayoutParams() {
+        val controller = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val host = ImeInsetsHost(activity)
+            val childView = android.view.View(activity).apply {
+                layoutParams = android.view.ViewGroup.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            }
+            host.addView(childView)
+            val parent = android.widget.FrameLayout(activity)
+            parent.addView(host)
+            activity.setContentView(parent)
+            controller.visible()
+            assertTrue(childView.layoutParams is android.widget.FrameLayout.LayoutParams)
+
+            host.setFloatingOverlayMode(true)
+            assertTrue(childView.layoutParams is android.widget.FrameLayout.LayoutParams)
+            assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT, childView.layoutParams.height)
+            host.measure(
+                android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(2400, android.view.View.MeasureSpec.AT_MOST)
+            )
+            host.layout(0, 0, host.measuredWidth, host.measuredHeight)
+            assertEquals(2400, host.measuredHeight)
+
+            host.setFloatingOverlayMode(false)
+            assertTrue(childView.layoutParams is android.widget.FrameLayout.LayoutParams)
+            assertEquals(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, childView.layoutParams.height)
+        } finally {
+            controller.pause().stop().destroy()
+        }
     }
 
     @Test fun futuristicPanelsDispatchExpectedIntents() {

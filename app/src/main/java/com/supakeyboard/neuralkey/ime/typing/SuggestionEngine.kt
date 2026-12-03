@@ -14,7 +14,11 @@ import kotlin.math.min
  * Candidates are ranked by one additive log-frequency score:
  * `frequency + prefix bonus + learned bonus + context (bigram) bonus - edit cost - length penalty`.
  */
-class SuggestionEngine(dictionary: List<String>, private val model: LanguageModel = LanguageModel.EMPTY) {
+class SuggestionEngine(
+    dictionary: List<String>,
+    private val model: LanguageModel = LanguageModel.EMPTY,
+    private val locale: Locale = Locale.ENGLISH
+) {
     private val corrections = SuggestionSeedData.corrections
     private val seedBigrams = SuggestionSeedData.defaultBigrams
     private val seedRanks: Map<String, Int> =
@@ -90,6 +94,9 @@ class SuggestionEngine(dictionary: List<String>, private val model: LanguageMode
     }
 
     fun learnedWordCount(): Int = userWords.size
+
+    private fun isWord(word: String): Boolean =
+        Companion.isWord(word, allowUnicode = locale.language != Locale.ENGLISH.language)
 
     /**
      * Records a word typed or selected by the user into on-device Key Memory.
@@ -529,11 +536,16 @@ class SuggestionEngine(dictionary: List<String>, private val model: LanguageMode
             "im" to "I'm", "ive" to "I've"
         )
 
-        fun isWord(word: String) = word.length in 1..32 && word.first().isLetter() &&
-            word.all { it in 'a'..'z' || it in 'A'..'Z' || it == '\'' || it == '’' }
+        private fun isLetterChar(ch: Char, allowUnicode: Boolean): Boolean =
+            if (allowUnicode) ch.isLetter() else (ch in 'a'..'z' || ch in 'A'..'Z')
 
-        private fun isPlain(word: String) = word.isNotEmpty() && word.length <= 32 && word[0] in 'a'..'z' &&
-            word.all { it in 'a'..'z' || it == '\'' }
+        fun isWord(word: String, allowUnicode: Boolean = true) =
+            word.length in 1..32 && isLetterChar(word.first(), allowUnicode) &&
+                word.all { isLetterChar(it, allowUnicode) || it == '\'' || it == '’' || it == '-' }
+
+        private fun isPlain(word: String, allowUnicode: Boolean = true) =
+            word.isNotEmpty() && word.length <= 32 && isLetterChar(word[0], allowUnicode) &&
+                word.all { isLetterChar(it, allowUnicode) || it == '\'' || it == '-' }
 
         private fun normalize(word: String) = word.lowercase(Locale.ROOT).replace('’', '\'')
 
