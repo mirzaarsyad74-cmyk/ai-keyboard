@@ -133,7 +133,8 @@ class SettingsDashboardLayoutTest {
         composeRule.waitForIdle()
 
         // Tab 0: Home
-        composeRule.onNodeWithText("Connect Google Gemini AI", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("home_list").performScrollToNode(hasText("Gemini API Key"))
+        composeRule.onNodeWithText("Gemini API Key", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("home_list").performScrollToNode(hasText("Save Key"))
         composeRule.onNodeWithText("Save Key", useUnmergedTree = true).assertSingleLineText("Save Key")
         composeRule.onNodeWithText("Paste", useUnmergedTree = true).assertSingleLineText("Paste")
@@ -151,15 +152,18 @@ class SettingsDashboardLayoutTest {
         // Tab 2: Gemini AI
         composeRule.onNodeWithTag("dashboard_tab_2").performClick()
         composeRule.waitForIdle()
+        composeRule.onNode(androidx.compose.ui.test.hasScrollAction()).performScrollToNode(hasText("Google Gemini Model"))
         composeRule.onNodeWithText("Google Gemini Model", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNode(androidx.compose.ui.test.hasScrollAction()).performScrollToNode(hasText("Save Custom Action"))
         composeRule.onNodeWithText("Save Custom Action", useUnmergedTree = true)
             .assertSingleLineText("Save Custom Action")
 
         // Tab 3: Themes
         composeRule.onNodeWithTag("dashboard_tab_3").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("19 Keyboard Themes", useUnmergedTree = true)
-            .assertSingleLineText("19 Keyboard Themes")
+        composeRule.onAllNodes(androidx.compose.ui.test.hasScrollAction())[0].performScrollToNode(hasText("23 Keyboard Themes"))
+        composeRule.onNodeWithText("23 Keyboard Themes", useUnmergedTree = true)
+            .assertSingleLineText("23 Keyboard Themes")
     }
 
     @Test

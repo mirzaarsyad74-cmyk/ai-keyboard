@@ -141,17 +141,23 @@ fun KeyboardGridView(
     val popupHorizontalPaddingPx = with(density) { 6.dp.toPx() }
     val popupEdgeMarginPx = with(density) { 4.dp.toPx() }
 
+    val glideAllowed = uiState.glideTypingEnabled && !uiState.isSymbols && !isNumericField && !isPhoneField
+
     val handleGlideUpdate: (Char, Offset) -> Unit = { startChar, rootPos ->
         if (glidedChars.isEmpty()) {
             glidedChars.add(startChar)
-            characterKeyBounds[startChar]?.center?.let { startCenter ->
-                glideTrailPoints.add(startCenter - gridRootPosition)
+            if (glideAllowed) {
+                characterKeyBounds[startChar]?.center?.let { startCenter ->
+                    glideTrailPoints.add(startCenter - gridRootPosition)
+                }
             }
         }
-        val localPoint = rootPos - gridRootPosition
-        glideTrailPoints.add(localPoint)
-        if (glideTrailPoints.size > 44) {
-            glideTrailPoints.removeAt(0)
+        if (glideAllowed) {
+            val localPoint = rootPos - gridRootPosition
+            glideTrailPoints.add(localPoint)
+            if (glideTrailPoints.size > 44) {
+                glideTrailPoints.removeAt(0)
+            }
         }
         val hitEntry = characterKeyBounds.entries.firstOrNull { (_, rect) ->
             rect.contains(rootPos)
@@ -160,8 +166,6 @@ fun KeyboardGridView(
             glidedChars.add(hitEntry.key)
         }
     }
-
-    val glideAllowed = uiState.glideTypingEnabled && !uiState.isSymbols && !isNumericField && !isPhoneField
 
     val handleGlideFinish: () -> Unit = {
         val path = glidedChars.toList()
@@ -270,9 +274,9 @@ fun KeyboardGridView(
                                 onCharacterKeyBoundsChanged = { ch, rect ->
                                     characterKeyBounds[ch] = rect
                                 },
-                                onGlideUpdate = if (glideAllowed) handleGlideUpdate else null,
-                                onGlideFinish = if (glideAllowed) handleGlideFinish else null,
-                                onGlideCancel = if (glideAllowed) handleGlideCancel else null,
+                                onGlideUpdate = handleGlideUpdate,
+                                onGlideFinish = handleGlideFinish,
+                                onGlideCancel = handleGlideCancel,
                                 onKeyPopupStateChanged = { popup ->
                                     activePopup = popup
                                     if (popup == null) selectedLongPressIndex = 0

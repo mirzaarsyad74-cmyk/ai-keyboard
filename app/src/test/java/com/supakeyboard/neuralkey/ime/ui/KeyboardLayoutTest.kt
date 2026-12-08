@@ -159,7 +159,7 @@ class KeyboardLayoutTest {
             }
         }
         compose.onNodeWithText("hello").assertDoesNotExist()
-        compose.onNodeWithText("✨ Connect Gemini").assertIsDisplayed()
+        compose.onNodeWithText("Setup AI").assertIsDisplayed()
     }
 
     @Test fun oneHandedModeCompactsKeysAndSupportsSwitchingSides() {
@@ -205,7 +205,7 @@ class KeyboardLayoutTest {
     }
 
     @Test fun themesAndEmailPromptsAreAvailable() {
-        assertEquals(19, KeyboardThemes.allThemes.size)
+        assertEquals(23, KeyboardThemes.allThemes.size)
         assertTrue(KeyboardThemes.allThemes.any { it.id == "GBOARD_LIGHT" })
         assertTrue(KeyboardThemes.allThemes.any { it.id == "GBOARD_DARK" })
         assertTrue(KeyboardThemes.allThemes.any { it.id == "IOS_LIGHT" })
@@ -224,8 +224,8 @@ class KeyboardLayoutTest {
             }
         }
         compose.onNodeWithContentDescription("Emoji").assertIsDisplayed().performClick()
-        compose.onNodeWithText("✓ Fix Grammar").assertIsDisplayed().performClick()
-        compose.onNodeWithText("🎭 Tone").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Fix Grammar").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Tone").assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("Keyboard Settings").assertIsDisplayed().performClick()
         assertTrue(KeyboardIntent.OpenEmojiPicker in intents)
         assertTrue(KeyboardIntent.QuickFixGrammar in intents)

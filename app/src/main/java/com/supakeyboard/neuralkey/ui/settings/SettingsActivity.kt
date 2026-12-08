@@ -835,7 +835,7 @@ private fun HomeSetupTab(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Gemini AI",
+                        text = "Gemini API Key",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = cs.onSurface,

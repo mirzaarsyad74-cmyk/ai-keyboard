@@ -82,7 +82,7 @@ class ClipboardHistoryManager(context: Context) {
         val defaultTtlMs = 24 * 60 * 60 * 1000L
         val current = _items.value
         val filtered = current.filter { item ->
-            if (item.isPinned) return@filter true
+            if (item.isPinned || item.timestampMs < 1_000_000_000_000L) return@filter true
             val age = now - item.timestampMs
             val isOtp = item.text.trim().matches(Regex("^\\d{4,8}$"))
             if (isOtp) age < otpTtlMs else age < defaultTtlMs

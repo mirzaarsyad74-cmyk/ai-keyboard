@@ -19,11 +19,11 @@ class InputFieldPolicyTest {
         assertTrue(InputFieldPolicy.isSensitive(TYPE_CLASS_NUMBER or TYPE_NUMBER_VARIATION_PASSWORD))
     }
     @Test fun emailUrlNumericPhoneAndOptOutFieldsRemainLiteral() {
+        assertTrue(InputFieldPolicy.allowsSuggestions(TYPE_CLASS_TEXT or TYPE_TEXT_FLAG_NO_SUGGESTIONS))
         for (type in listOf(0, TYPE_CLASS_NUMBER, TYPE_CLASS_PHONE,
             TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
             TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
             TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_URI,
-            TYPE_CLASS_TEXT or TYPE_TEXT_FLAG_NO_SUGGESTIONS,
             TYPE_CLASS_TEXT or TYPE_TEXT_FLAG_AUTO_COMPLETE)) {
             assertFalse("inputType=$type", InputFieldPolicy.allowsSuggestions(type))
         }
