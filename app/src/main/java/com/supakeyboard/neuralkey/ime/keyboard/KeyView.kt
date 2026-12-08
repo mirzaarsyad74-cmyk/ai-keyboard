@@ -94,7 +94,8 @@ fun RowScope.KeyView(
     isAiConfigured: Boolean = false,
     showKeyBorders: Boolean = true,
     showKeyPreviewPopup: Boolean = true,
-    spacebarLanguageLabel: String = "English"
+    spacebarLanguageLabel: String = "English",
+    keypadStyle: com.supakeyboard.neuralkey.data.preferences.KeypadStyle = com.supakeyboard.neuralkey.data.preferences.KeypadStyle.ROUNDED
 ) {
     if (key.type == KeyType.SPACER) {
         androidx.compose.foundation.layout.Spacer(
@@ -193,7 +194,16 @@ fun RowScope.KeyView(
         }
     }
 
-    val keyShape = if (key.type == KeyType.ENTER) RoundedCornerShape(22.dp) else RoundedCornerShape(8.dp)
+    val keyShape = if (key.type == KeyType.ENTER) {
+        RoundedCornerShape(22.dp)
+    } else {
+        when (keypadStyle) {
+            com.supakeyboard.neuralkey.data.preferences.KeypadStyle.ROUNDED -> RoundedCornerShape(8.dp)
+            com.supakeyboard.neuralkey.data.preferences.KeypadStyle.PILL -> RoundedCornerShape(18.dp)
+            com.supakeyboard.neuralkey.data.preferences.KeypadStyle.SHARP -> RoundedCornerShape(3.dp)
+            com.supakeyboard.neuralkey.data.preferences.KeypadStyle.FLAT -> RoundedCornerShape(8.dp)
+        }
+    }
 
     // The outer box owns the FULL key tile (no padding, no scale) so neighbouring keys tile the grid
     // with zero dead zones and the hit area never shrinks while pressed. Visuals live in the inner box.
@@ -386,9 +396,16 @@ fun RowScope.KeyView(
                 .padding(horizontal = 2.5.dp, vertical = 3.5.dp)
                 .scale(scale)
                 .clip(keyShape)
-                .background(keyBgColor)
+                .background(
+                    if (keypadStyle == com.supakeyboard.neuralkey.data.preferences.KeypadStyle.FLAT &&
+                        !isPressed && key.type != KeyType.ENTER
+                    ) Color.Transparent else keyBgColor
+                )
                 .then(
-                    if (showKeyBorders && theme.keyBorderColor != Color.Transparent) {
+                    if (showKeyBorders &&
+                        keypadStyle != com.supakeyboard.neuralkey.data.preferences.KeypadStyle.FLAT &&
+                        theme.keyBorderColor != Color.Transparent
+                    ) {
                         Modifier.border(0.75.dp, theme.keyBorderColor, keyShape)
                     } else {
                         Modifier

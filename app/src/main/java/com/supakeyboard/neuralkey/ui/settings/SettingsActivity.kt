@@ -138,8 +138,10 @@ import com.supakeyboard.neuralkey.ime.typing.CustomLanguageSpec
 import com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageCatalog
 import com.supakeyboard.neuralkey.ime.typing.KeyboardLanguageSpec
 import com.supakeyboard.neuralkey.ime.typing.KeyboardScriptLayout
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class SettingsActivity : ComponentActivity() {
 
@@ -387,7 +389,7 @@ fun CompanionDashboard(
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Google-style keyboard • Grammar & Tone AI",
+                            text = "Smart Keyboard & Writing Assistant",
                             fontSize = 12.sp,
                             color = cs.onSurfaceVariant,
                             maxLines = 1,
@@ -702,7 +704,8 @@ private fun HomeSetupTab(
             scope.launch {
                 SettingsBackupManager.exportToUri(context, uri, app)
                     .onSuccess { count ->
-                        Toast.makeText(context, "Backup saved ($count custom prompts included)!", Toast.LENGTH_LONG).show()
+                        val msg = if (count > 0) "Backup saved ($count custom prompts included)!" else "Settings & preferences backed up!"
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                     }
                     .onFailure { err ->
                         Toast.makeText(context, "Backup failed: ${err.message}", Toast.LENGTH_LONG).show()
@@ -735,18 +738,41 @@ private fun HomeSetupTab(
         contentPadding = PaddingValues(vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // 0. Try Keyboard Playground
+        item {
+            var testText by remember { mutableStateOf("") }
+            SectionCard {
+                Text(
+                    text = "Try Keyboard",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = testText,
+                    onValueChange = { testText = it },
+                    placeholder = { Text("Tap here to test typing, themes & shortcuts...") },
+                    singleLine = false,
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+            }
+        }
+
         // 1. Friendly 3-Step Setup
         item {
             SectionCard {
                 Text(
-                    text = "Quick 3-Step Setup",
+                    text = "Setup",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = cs.onSurface
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Turn on the keyboard, pick it as active, and connect your Google account for free Gemini AI.",
+                    text = "Enable the keyboard, set it as active, and turn on autofill.",
                     fontSize = 12.5.sp,
                     lineHeight = 18.sp,
                     color = cs.onSurfaceVariant
@@ -755,7 +781,7 @@ private fun HomeSetupTab(
 
                 WizardStepItem(
                     stepNumber = 1,
-                    title = "Turn on Ai Keyboard in System Settings",
+                    title = "Enable Keyboard",
                     isCompleted = isEnabled,
                     actionLabel = "Enable",
                     onAction = {
@@ -766,7 +792,7 @@ private fun HomeSetupTab(
                 Spacer(modifier = Modifier.height(10.dp))
                 WizardStepItem(
                     stepNumber = 2,
-                    title = "Switch to Ai Keyboard",
+                    title = "Set as Active",
                     isCompleted = isSelected,
                     actionLabel = "Select",
                     onAction = {
@@ -784,7 +810,7 @@ private fun HomeSetupTab(
                 }
                 WizardStepItem(
                     stepNumber = 3,
-                    title = "Google Password & Login Autofill (inline chips)",
+                    title = "Password Autofill",
                     isCompleted = autofillEnabled,
                     actionLabel = "Configure",
                     onAction = {
@@ -809,7 +835,7 @@ private fun HomeSetupTab(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Connect Google Gemini AI",
+                        text = "Gemini AI",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = cs.onSurface,
@@ -819,12 +845,12 @@ private fun HomeSetupTab(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF1E8E3E).copy(alpha = 0.14f))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .background(Color(0xFF166534))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = "Connected",
-                                color = Color(0xFF1E8E3E),
+                                color = Color.White,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -834,7 +860,7 @@ private fun HomeSetupTab(
 
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Sign in with your Google account in Google AI Studio to get a free Gemini key. When you copy it and return here, this app detects it automatically.",
+                    text = "Sign in to Google AI Studio to get a free API key.",
                     fontSize = 12.5.sp,
                     lineHeight = 18.sp,
                     color = cs.onSurfaceVariant
@@ -857,7 +883,7 @@ private fun HomeSetupTab(
                     Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Sign in with Google & Get Free Gemini Key",
+                        text = "Get Free Gemini Key",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -989,6 +1015,87 @@ private fun HomeSetupTab(
                         Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Restore", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+        }
+
+        // 4. Personal Text Shortcuts / Snippets
+        item {
+            val snippets: Map<String, String> by app.keyboardPreferences.personalSnippets.collectAsState(initial = emptyMap())
+            var newTrigger by remember { mutableStateOf("") }
+            var newExpansion by remember { mutableStateOf("") }
+            SectionCard {
+                Text(
+                    text = "Text Shortcuts",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Type a shortcut (e.g. @@) and press Space to expand it automatically.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = newTrigger,
+                        onValueChange = { newTrigger = it },
+                        label = { Text("Shortcut") },
+                        singleLine = true,
+                        modifier = Modifier.weight(0.38f)
+                    )
+                    OutlinedTextField(
+                        value = newExpansion,
+                        onValueChange = { newExpansion = it },
+                        label = { Text("Expands to") },
+                        singleLine = true,
+                        modifier = Modifier.weight(0.62f)
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Button(
+                    onClick = {
+                        val t = newTrigger.trim()
+                        val e = newExpansion.trim()
+                        if (t.isNotEmpty() && e.isNotEmpty()) {
+                            scope.launch { app.keyboardPreferences.setPersonalSnippets(snippets + (t to e)) }
+                            newTrigger = ""
+                            newExpansion = ""
+                        }
+                    },
+                    enabled = newTrigger.isNotBlank() && newExpansion.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Add Shortcut")
+                }
+                if (snippets.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    snippets.entries.forEach { (k, v) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "$k → $v",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = {
+                                scope.launch { app.keyboardPreferences.setPersonalSnippets(snippets - k) }
+                            }) {
+                                Text("Remove", fontSize = 11.sp)
+                            }
+                        }
                     }
                 }
             }
@@ -2104,6 +2211,52 @@ private fun GeminiAiAndTonesTab(
     var showAdvancedOpenRouter by remember { mutableStateOf(aiProvider == AiProvider.OPENROUTER) }
     var openRouterKeyInput by remember { mutableStateOf(secureKeyStorage.getApiKey().orEmpty()) }
 
+    val geminiClient = remember { GeminiApiClient() }
+    var chatMessages by remember { mutableStateOf<List<com.supakeyboard.neuralkey.data.network.GeminiChatTurn>>(emptyList()) }
+    var chatInput by remember { mutableStateOf("") }
+    var attachedBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var attachedBase64 by remember { mutableStateOf<String?>(null) }
+    var isChatStreaming by remember { mutableStateOf(false) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        val bmp = android.graphics.BitmapFactory.decodeStream(stream)
+                        if (bmp != null) {
+                            val baos = java.io.ByteArrayOutputStream()
+                            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, baos)
+                            val b64 = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)
+                            withContext(Dispatchers.Main) {
+                                attachedBitmap = bmp
+                                attachedBase64 = b64
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicturePreview()
+    ) { bmp ->
+        if (bmp != null) {
+            scope.launch(Dispatchers.IO) {
+                val baos = java.io.ByteArrayOutputStream()
+                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, baos)
+                val b64 = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)
+                withContext(Dispatchers.Main) {
+                    attachedBitmap = bmp
+                    attachedBase64 = b64
+                }
+            }
+        }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -2111,6 +2264,158 @@ private fun GeminiAiAndTonesTab(
         contentPadding = PaddingValues(vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // 0. Chat with Gemini (Multimodal: Text + Photo from File / Camera)
+        item {
+            SectionCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Chat with Gemini", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                    if (chatMessages.isNotEmpty()) {
+                        TextButton(onClick = { chatMessages = emptyList() }) {
+                            Text("Clear", fontSize = 12.sp)
+                        }
+                    }
+                }
+                Text(
+                    text = "Ask questions or attach a photo from your files or camera.",
+                    fontSize = 12.sp,
+                    color = cs.onSurfaceVariant
+                )
+                if (chatMessages.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(cs.surfaceVariant.copy(alpha = 0.45f))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        chatMessages.forEach { msg ->
+                            val isUser = msg.role == "user"
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isUser) cs.primary else cs.surface)
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                ) {
+                                    if (msg.base64Image != null) {
+                                        Text(
+                                            text = "[Photo attached]",
+                                            fontSize = 11.sp,
+                                            color = if (isUser) cs.onPrimary.copy(alpha = 0.8f) else cs.primary
+                                        )
+                                    }
+                                    if (msg.text.isNotBlank()) {
+                                        Text(
+                                            text = msg.text,
+                                            fontSize = 13.sp,
+                                            color = if (isUser) cs.onPrimary else cs.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (attachedBitmap != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Photo attached", fontSize = 12.sp, color = cs.primary, modifier = Modifier.weight(1f))
+                        TextButton(onClick = {
+                            attachedBitmap = null
+                            attachedBase64 = null
+                        }) {
+                            Text("Remove", fontSize = 12.sp)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = chatInput,
+                    onValueChange = { chatInput = it },
+                    placeholder = { Text("Ask Gemini anything...") },
+                    singleLine = false,
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = { photoPickerLauncher.launch("image/*") },
+                        enabled = !isChatStreaming
+                    ) {
+                        Text("File", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { cameraLauncher.launch(null) },
+                        enabled = !isChatStreaming
+                    ) {
+                        Text("Camera", fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = {
+                            val key = secureKeyStorage.getGeminiApiKey().orEmpty()
+                            if (key.isBlank()) {
+                                Toast.makeText(context, "Connect your Gemini key on Home first", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            val textToSend = chatInput.trim().ifEmpty { if (attachedBase64 != null) "Describe this photo." else "" }
+                            if (textToSend.isEmpty()) return@Button
+                            val userTurn = com.supakeyboard.neuralkey.data.network.GeminiChatTurn(
+                                role = "user",
+                                text = textToSend,
+                                base64Image = attachedBase64
+                            )
+                            val updatedHistory = chatMessages + userTurn
+                            chatMessages = updatedHistory + com.supakeyboard.neuralkey.data.network.GeminiChatTurn(role = "model", text = "...")
+                            chatInput = ""
+                            attachedBitmap = null
+                            attachedBase64 = null
+                            isChatStreaming = true
+                            scope.launch {
+                                val sb = StringBuilder()
+                                runCatching {
+                                    geminiClient.streamMultimodalChat(geminiModelId, updatedHistory, key).collect { chunk ->
+                                        sb.append(chunk)
+                                        chatMessages = updatedHistory + com.supakeyboard.neuralkey.data.network.GeminiChatTurn(
+                                            role = "model",
+                                            text = sb.toString()
+                                        )
+                                    }
+                                }.onFailure { err ->
+                                    chatMessages = updatedHistory + com.supakeyboard.neuralkey.data.network.GeminiChatTurn(
+                                        role = "model",
+                                        text = "Error: ${err.message ?: "Request failed"}"
+                                    )
+                                }
+                                isChatStreaming = false
+                            }
+                        },
+                        enabled = !isChatStreaming && (chatInput.isNotBlank() || attachedBase64 != null),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(if (isChatStreaming) "Sending..." else "Send", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
         // 1. Choose Gemini Speed & Quality
         item {
             SectionCard {
@@ -2309,6 +2614,8 @@ private fun ThemesTab(preferences: KeyboardPreferences) {
     val scope = rememberCoroutineScope()
     val cs = MaterialTheme.colorScheme
     val selectedThemeId by preferences.selectedTheme.collectAsState(initial = "SYSTEM_DYNAMIC")
+    val selectedKeypadStyle by preferences.keypadStyle.collectAsState(initial = com.supakeyboard.neuralkey.data.preferences.KeypadStyle.ROUNDED)
+    val selectedSoundStyle by preferences.keypadSoundStyle.collectAsState(initial = com.supakeyboard.neuralkey.data.preferences.KeypadSoundStyle.SYSTEM)
     val activeTheme = remember(selectedThemeId) { KeyboardThemes.getTheme(selectedThemeId) }
 
     var themeCategoryFilter by remember { mutableStateOf("All") }
@@ -2339,6 +2646,75 @@ private fun ThemesTab(preferences: KeyboardPreferences) {
         contentPadding = PaddingValues(vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            SectionCard {
+                Text(
+                    text = "Keypad Style",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    com.supakeyboard.neuralkey.data.preferences.KeypadStyle.entries.forEach { style ->
+                        val selected = style == selectedKeypadStyle
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) cs.primary else cs.surfaceVariant)
+                                .clickable { scope.launch { preferences.setKeypadStyle(style) } }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = style.label,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) cs.onPrimary else cs.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "Key Sound Effect",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    com.supakeyboard.neuralkey.data.preferences.KeypadSoundStyle.entries.forEach { sound ->
+                        val selected = sound == selectedSoundStyle
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) cs.primary else cs.surfaceVariant)
+                                .clickable { scope.launch { preferences.setKeypadSoundStyle(sound) } }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = sound.label,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) cs.onPrimary else cs.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
         item {
             SectionCard {
                 Row(
@@ -2572,8 +2948,8 @@ private fun WizardStepItem(
         Button(
             onClick = onAction,
             colors = ButtonDefaults.buttonColors(
-                containerColor = if (isCompleted) doneColor.copy(alpha = 0.16f) else cs.primary,
-                contentColor = if (isCompleted) doneColor else cs.onPrimary
+                containerColor = if (isCompleted) Color(0xFF166534) else cs.primary,
+                contentColor = if (isCompleted) Color.White else cs.onPrimary
             ),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
             shape = RoundedCornerShape(10.dp)

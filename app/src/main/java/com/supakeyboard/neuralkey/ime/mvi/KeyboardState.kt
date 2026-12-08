@@ -253,6 +253,10 @@ sealed interface KeyboardIntent {
     data class TriggerCustomPrompt(val customInstruction: String) : KeyboardIntent
     data class CommitAIResult(val action: AICommitAction) : KeyboardIntent
     object CancelAIStreaming : KeyboardIntent
+    object UndoAiRewrite : KeyboardIntent
+    object ToggleLiveTranslate : KeyboardIntent
+    object OpenVoiceSearch : KeyboardIntent
+    object GoogleTranslateDraft : KeyboardIntent
     object RetryAIStreaming : KeyboardIntent
     object OpenModelPicker : KeyboardIntent
     object CloseModelPicker : KeyboardIntent
@@ -403,5 +407,9 @@ data class KeyboardUiState(
     val oneHandedMode: OneHandedMode = OneHandedMode.OFF,
     val splitKeyboardOnFold: Boolean = true,
     val isSensitiveField: Boolean = false,
+    val lastAiUndoText: String? = null,
+    val liveTranslateEnabled: Boolean = false,
+    val personalSnippets: Map<String, String> = emptyMap(),
+    val keypadStyle: com.supakeyboard.neuralkey.data.preferences.KeypadStyle = com.supakeyboard.neuralkey.data.preferences.KeypadStyle.ROUNDED,
     val errorMessage: String? = null
 )

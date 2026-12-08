@@ -257,7 +257,7 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
         _inlineAutofillViews.value = emptyList()
         if (suggestions.isEmpty()) return false
         val density = resources.displayMetrics.density
-        val chipSize = Size(ViewGroup.LayoutParams.WRAP_CONTENT, (36f * density).roundToInt())
+        val chipSize = Size((180f * density).roundToInt(), (36f * density).roundToInt())
         val mainExecutor = androidx.core.content.ContextCompat.getMainExecutor(this)
         suggestions.take(5).forEach { suggestion ->
             runCatching {
@@ -378,6 +378,20 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
                             }
                             updateDraftAfterEdit()
                             return
+                        }
+                        if (state.personalSnippets.isNotEmpty()) {
+                            val lastToken = before.substringAfterLast(' ').substringAfterLast('\n')
+                            val snippetExpansion = state.personalSnippets[lastToken]
+                                ?: state.personalSnippets.entries.firstOrNull { it.key.equals(lastToken, ignoreCase = true) }?.value
+                            if (!snippetExpansion.isNullOrEmpty()) {
+                                typing.reset()
+                                editor.batch {
+                                    editor.deleteBefore(lastToken.length)
+                                    editor.commit("$snippetExpansion ")
+                                }
+                                updateDraftAfterEdit()
+                                return
+                            }
                         }
                     }
 
@@ -748,7 +762,102 @@ class NeuralKeyInputMethodService : LifecycleInputMethodService() {
                     return
                 }
                 commitAIText(streamingState.streamedText, intent.action)
+                if (intent.action != AICommitAction.COPY_TO_CLIPBOARD &&
+                    streamingState.originalText.isNotBlank() &&
+                    streamingState.originalText != "[Voice Recording]" &&
+                    !streamingState.originalText.startsWith("COPIED MESSAGE TO REPLY TO:")
+                ) {
+                    viewModel.setAiUndoText(streamingState.originalText)
+                }
                 viewModel.commitAIResult()
+            }
+            is KeyboardIntent.UndoAiRewrite -> {
+                val prev = viewModel.uiState.value.lastAiUndoText
+                if (prev != null) {
+                    commitAIText(prev, AICommitAction.REPLACE_DRAFT)
+                    viewModel.setAiUndoText(null)
+                }
+            }
+            is KeyboardIntent.ToggleLiveTranslate -> {
+                val willEnable = !viewModel.uiState.value.liveTranslateEnabled
+                viewModel.toggleLiveTranslate()
+                if (willEnable) {
+                    val draft = extractCurrentDraft()
+                    if (draft.isNotBlank()) {
+                        viewModel.triggerCustomPrompt(
+                            "Translate this text into natural, fluent English (or the user's primary target language). Output only the translation.",
+                            draft
+                        )
+                    }
+                }
+            }
+            is KeyboardIntent.OpenVoiceSearch -> {
+                val draft = extractCurrentDraft().trim()
+                val launched = runCatching {
+                    val intent = if (draft.isNotEmpty()) {
+                        android.content.Intent(android.content.Intent.ACTION_WEB_SEARCH).apply {
+                            putExtra(android.app.SearchManager.QUERY, draft)
+                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    } else {
+                        android.content.Intent(android.speech.RecognizerIntent.ACTION_WEB_SEARCH).apply {
+                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    }
+                    startActivity(intent)
+                }.isSuccess
+                if (!launched) {
+                    runCatching {
+                        val url = if (draft.isNotEmpty()) {
+                            "https://www.google.com/search?q=" + android.net.Uri.encode(draft)
+                        } else {
+                            "https://www.google.com"
+                        }
+                        startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply {
+                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        })
+                    }
+                }
+            }
+            is KeyboardIntent.GoogleTranslateDraft -> {
+                val draft = extractCurrentDraft().trim()
+                if (draft.isEmpty()) {
+                    android.widget.Toast.makeText(this, "Type text first to Google Translate", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    val targetLang = viewModel.uiState.value.activeLanguageCode.let {
+                        if (it == "en") "en" else it
+                    }
+                    lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        val translated = runCatching {
+                            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" +
+                                android.net.Uri.encode(targetLang) + "&dt=t&q=" + android.net.Uri.encode(draft)
+                            val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                            conn.connectTimeout = 5000
+                            conn.readTimeout = 5000
+                            conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+                            val body = conn.inputStream.bufferedReader().use { it.readText() }
+                            val arr = org.json.JSONArray(body).getJSONArray(0)
+                            buildString {
+                                for (i in 0 until arr.length()) {
+                                    append(arr.getJSONArray(i).getString(0))
+                                }
+                            }.trim()
+                        }.getOrNull()
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            if (!translated.isNullOrEmpty() && translated != draft) {
+                                viewModel.setAiUndoText(draft)
+                                commitAIText(translated, AICommitAction.REPLACE_DRAFT)
+                            } else {
+                                runCatching {
+                                    val gUrl = "https://translate.google.com/?sl=auto&tl=$targetLang&text=" + android.net.Uri.encode(draft)
+                                    startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(gUrl)).apply {
+                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    })
+                                }
+                            }
+                        }
+                    }
+                }
             }
             is KeyboardIntent.CancelAIStreaming -> viewModel.cancelAIStreaming()
             is KeyboardIntent.RetryAIStreaming -> viewModel.retryAIStreaming()

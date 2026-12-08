@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.KeyboardHide
@@ -157,14 +158,30 @@ fun AICommandBar(
                 }
             }
         } else if (uiState.isSensitiveField) {
-            Text(
-                text = "Private field",
-                color = theme.keySecondaryTextColor,
-                fontSize = 12.sp,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 8.dp)
-            )
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Private field",
+                    color = theme.keySecondaryTextColor,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp)
+                )
+                IconButton(
+                    onClick = { onIntent(KeyboardIntent.OpenClipboardFusion) },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ContentPaste,
+                        contentDescription = "Clipboard",
+                        tint = if (uiState.clipboardItems.isNotEmpty()) theme.accentPrimary else theme.keyFunctionalTextColor,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
         } else {
             // Human-friendly Gboard-style Quick AI & Utility Strip
             Row(
@@ -174,58 +191,111 @@ fun AICommandBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (uiState.lastAiUndoText != null) {
+                    ToolbarPill(
+                        text = "Undo",
+                        accent = theme.accentSecondary,
+                        theme = theme,
+                        highlighted = true,
+                        onClick = { onIntent(KeyboardIntent.UndoAiRewrite) }
+                    )
+                }
+
+                val latestClip = uiState.clipboardItems.firstOrNull()?.text?.trim()
+                val smartClipLabel = when {
+                    latestClip.isNullOrEmpty() -> null
+                    Regex("^\\d{4,8}$").matches(latestClip) -> "OTP: $latestClip"
+                    Regex("^https?://\\S+$", RegexOption.IGNORE_CASE).matches(latestClip) -> "Paste Link"
+                    Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$").matches(latestClip) -> "Paste Email"
+                    else -> null
+                }
+                if (smartClipLabel != null && latestClip != null) {
+                    ToolbarPill(
+                        text = smartClipLabel,
+                        accent = theme.accentPrimary,
+                        theme = theme,
+                        highlighted = true,
+                        onClick = { onIntent(KeyboardIntent.PasteClipboardItem(latestClip)) }
+                    )
+                }
+
                 if (InputFieldPolicy.allowsSuggestions(uiState.inputType)) {
                     ToolbarPill(
-                        text = "✓ Fix Grammar",
+                        text = "Fix Grammar",
                         accent = theme.accentPrimary,
                         theme = theme,
                         highlighted = true,
                         onClick = { onIntent(KeyboardIntent.QuickFixGrammar) }
                     )
                     ToolbarPill(
-                        text = "🎭 Tone",
+                        text = "Tone",
                         accent = theme.accentSecondary,
                         theme = theme,
                         highlighted = false,
                         onClick = { onIntent(KeyboardIntent.OpenToneMenu) }
                     )
-                } else {
                     ToolbarPill(
-                        text = if (uiState.isAiConfigured) "✨ Gemini Ready" else "✨ Connect Gemini",
+                        text = if (uiState.liveTranslateEnabled) "Live ON" else "Live",
+                        accent = theme.accentPrimary,
+                        theme = theme,
+                        highlighted = uiState.liveTranslateEnabled,
+                        onClick = { onIntent(KeyboardIntent.ToggleLiveTranslate) }
+                    )
+                } else if (!uiState.isAiConfigured) {
+                    ToolbarPill(
+                        text = "Setup AI",
                         accent = theme.accentPrimary,
                         theme = theme,
                         highlighted = false,
-                        onClick = {
-                            if (uiState.isAiConfigured) onIntent(KeyboardIntent.OpenToneMenu)
-                            else onIntent(KeyboardIntent.OpenSettingsApp)
-                        }
+                        onClick = { onIntent(KeyboardIntent.OpenSettingsApp) }
                     )
                 }
+                ToolbarPill(
+                    text = "Translate",
+                    accent = theme.accentSecondary,
+                    theme = theme,
+                    highlighted = false,
+                    onClick = { onIntent(KeyboardIntent.GoogleTranslateDraft) }
+                )
 
                 if (screenWidthDp >= 340) {
                     IconButton(
-                        onClick = { onIntent(KeyboardIntent.OpenClipboardFusion) },
+                        onClick = { onIntent(KeyboardIntent.OpenVoiceSearch) },
                         modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.ContentPaste,
-                            contentDescription = "Clipboard",
-                            tint = if (uiState.clipboardItems.isNotEmpty()) theme.accentPrimary else theme.keyFunctionalTextColor,
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Voice & Web Search",
+                            tint = theme.keyFunctionalTextColor,
                             modifier = Modifier.size(17.dp)
                         )
                     }
-                    IconButton(
-                        onClick = { onIntent(KeyboardIntent.OpenVoiceAction) },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Mic,
-                            contentDescription = "Voice",
-                            tint = theme.keyFunctionalTextColor,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
                 }
+            }
+        }
+
+        if (!uiState.isSensitiveField && screenWidthDp >= 340) {
+            IconButton(
+                onClick = { onIntent(KeyboardIntent.OpenClipboardFusion) },
+                modifier = Modifier.size(30.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ContentPaste,
+                    contentDescription = "Clipboard",
+                    tint = if (uiState.clipboardItems.isNotEmpty()) theme.accentPrimary else theme.keyFunctionalTextColor,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            IconButton(
+                onClick = { onIntent(KeyboardIntent.OpenVoiceAction) },
+                modifier = Modifier.size(30.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Mic,
+                    contentDescription = "Voice",
+                    tint = theme.keyFunctionalTextColor,
+                    modifier = Modifier.size(17.dp)
+                )
             }
         }
 

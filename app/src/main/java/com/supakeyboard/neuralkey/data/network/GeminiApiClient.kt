@@ -28,6 +28,13 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.util.concurrent.TimeUnit
 
+data class GeminiChatTurn(
+    val role: String,
+    val text: String,
+    val base64Image: String? = null,
+    val imageMimeType: String = "image/jpeg"
+)
+
 data class GeminiModelInfo(
     val id: String,
     val displayName: String,
@@ -261,6 +268,44 @@ class GeminiApiClient(
             generationConfig = GeminiGenerationConfigDto(temperature = 0.2)
         )
 
+        streamRequest(cleanModel, request, trimmedKey).collect { emit(it) }
+    }.flowOn(Dispatchers.IO)
+
+    fun streamMultimodalChat(
+        modelId: String,
+        history: List<GeminiChatTurn>,
+        apiKey: String
+    ): Flow<String> = flow {
+        val trimmedKey = apiKey.trim()
+        require(trimmedKey.isNotBlank()) {
+            "Gemini AI is not connected yet. Connect your Google Gemini key on the Home tab."
+        }
+        require(history.isNotEmpty()) { "Message cannot be empty." }
+
+        val cleanModel = modelId.removePrefix("google/").removePrefix("models/").ifBlank { DEFAULT_MODEL_ID }
+        val contents = history.map { turn ->
+            val parts = buildList {
+                if (turn.text.isNotBlank()) {
+                    add(GeminiPartDto(text = turn.text))
+                }
+                if (!turn.base64Image.isNullOrBlank()) {
+                    add(
+                        GeminiPartDto(
+                            inlineData = GeminiInlineDataDto(
+                                mimeType = turn.imageMimeType,
+                                data = turn.base64Image
+                            )
+                        )
+                    )
+                }
+            }
+            GeminiContentDto(role = turn.role, parts = parts)
+        }
+
+        val request = GeminiGenerateRequest(
+            contents = contents,
+            generationConfig = GeminiGenerationConfigDto(temperature = 0.7)
+        )
         streamRequest(cleanModel, request, trimmedKey).collect { emit(it) }
     }.flowOn(Dispatchers.IO)
 

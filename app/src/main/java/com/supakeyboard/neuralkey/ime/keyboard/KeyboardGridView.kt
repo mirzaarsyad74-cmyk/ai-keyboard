@@ -91,9 +91,20 @@ fun KeyboardGridView(
     val baseLetterRows = remember(uiState.showNumberRow, uiState.showEmojiKey, activeLangSpec.code) {
         val scriptRows = KeyboardLayouts.forScript(activeLangSpec.layout)
         val rows = scriptRows.mapIndexed { idx, row ->
+            val cleanedRow = if (uiState.showNumberRow && idx == 0) {
+                row.map { key ->
+                    if (key.secondaryText?.singleOrNull()?.isDigit() == true) {
+                        key.copy(secondaryText = null)
+                    } else {
+                        key
+                    }
+                }
+            } else {
+                row
+            }
             if (idx == scriptRows.lastIndex && !uiState.showEmojiKey) {
-                val emojiWeight = row.filter { it.type == KeyType.EMOJI }.sumOf { it.weight.toDouble() }.toFloat()
-                row.mapNotNull { key ->
+                val emojiWeight = cleanedRow.filter { it.type == KeyType.EMOJI }.sumOf { it.weight.toDouble() }.toFloat()
+                cleanedRow.mapNotNull { key ->
                     when (key.type) {
                         KeyType.EMOJI -> null
                         KeyType.SPACE -> key.copy(weight = key.weight + emojiWeight)
@@ -101,7 +112,7 @@ fun KeyboardGridView(
                     }
                 }
             } else {
-                row
+                cleanedRow
             }
         }
         if (uiState.showNumberRow) listOf(KeyboardLayouts.numberRow) + rows else rows
@@ -254,13 +265,14 @@ fun KeyboardGridView(
                                 activeModelName = uiState.activeModel?.name,
                                 imeAction = uiState.imeAction,
                                 theme = theme,
+                                keypadStyle = uiState.keypadStyle,
                                 onIntent = onIntent,
                                 onCharacterKeyBoundsChanged = { ch, rect ->
                                     characterKeyBounds[ch] = rect
                                 },
-                                onGlideUpdate = handleGlideUpdate,
-                                onGlideFinish = handleGlideFinish,
-                                onGlideCancel = handleGlideCancel,
+                                onGlideUpdate = if (glideAllowed) handleGlideUpdate else null,
+                                onGlideFinish = if (glideAllowed) handleGlideFinish else null,
+                                onGlideCancel = if (glideAllowed) handleGlideCancel else null,
                                 onKeyPopupStateChanged = { popup ->
                                     activePopup = popup
                                     if (popup == null) selectedLongPressIndex = 0

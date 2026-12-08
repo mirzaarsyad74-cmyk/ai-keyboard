@@ -1,6 +1,8 @@
 package com.supakeyboard.neuralkey.ime.haptics
 
 import android.content.Context
+import android.media.AudioManager
+import com.supakeyboard.neuralkey.data.preferences.KeypadSoundStyle
 import android.os.Build
 import android.os.CombinedVibration
 import android.os.VibrationEffect
@@ -15,6 +17,12 @@ import android.view.View
  */
 class HapticManager(private val context: Context) {
 
+    private val audioManager: AudioManager? =
+        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+
+    @Volatile
+    var soundStyle: KeypadSoundStyle = KeypadSoundStyle.SYSTEM
+
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val vibratorManager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
         vibratorManager?.defaultVibrator
@@ -27,6 +35,12 @@ class HapticManager(private val context: Context) {
      * Crisp key tap haptic. Uses hardware-calibrated click or scaled amplitude.
      */
     fun performKeyTap(view: View?, enabled: Boolean, intensity: Int) {
+        when (soundStyle) {
+            KeypadSoundStyle.OFF -> Unit
+            KeypadSoundStyle.SYSTEM -> audioManager?.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD, -1f)
+            KeypadSoundStyle.MECHANICAL -> audioManager?.playSoundEffect(AudioManager.FX_KEY_CLICK, 0.85f)
+            KeypadSoundStyle.POP -> audioManager?.playSoundEffect(AudioManager.FX_KEYPRESS_RETURN, 0.6f)
+        }
         if (!enabled) return
 
         if (view != null && view.isHapticFeedbackEnabled) {

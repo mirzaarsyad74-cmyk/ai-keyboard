@@ -55,6 +55,7 @@ class ClipboardHistoryManager(context: Context) {
     }
 
     fun syncFromSystemClipboard() {
+        purgeExpiredUnpinnedClips()
         val cm = clipboardManager ?: return
         val clip = runCatching { cm.primaryClip }.getOrNull() ?: return
         val description = clip.description
@@ -72,6 +73,23 @@ class ClipboardHistoryManager(context: Context) {
             if (uri != null && description != null && looksLikeImage(description, uri)) {
                 addImageFromUri(uri)
             }
+        }
+    }
+
+    private fun purgeExpiredUnpinnedClips() {
+        val now = System.currentTimeMillis()
+        val otpTtlMs = 5 * 60 * 1000L
+        val defaultTtlMs = 24 * 60 * 60 * 1000L
+        val current = _items.value
+        val filtered = current.filter { item ->
+            if (item.isPinned) return@filter true
+            val age = now - item.timestampMs
+            val isOtp = item.text.trim().matches(Regex("^\\d{4,8}$"))
+            if (isOtp) age < otpTtlMs else age < defaultTtlMs
+        }
+        if (filtered.size != current.size) {
+            _items.value = filtered
+            saveToDisk(filtered)
         }
     }
 

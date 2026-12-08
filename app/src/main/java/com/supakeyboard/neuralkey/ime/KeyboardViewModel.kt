@@ -112,6 +112,21 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
                 }
             }
             viewModelScope.launch {
+                prefs.personalSnippets.collect { snippets ->
+                    _uiState.update { it.copy(personalSnippets = snippets) }
+                }
+            }
+            viewModelScope.launch {
+                prefs.keypadStyle.collect { style ->
+                    _uiState.update { it.copy(keypadStyle = style) }
+                }
+            }
+            viewModelScope.launch {
+                prefs.keypadSoundStyle.collect { sound ->
+                    com.supakeyboard.neuralkey.ime.haptics.HapticManager.getInstance(NeuralKeyApplication.instance).soundStyle = sound
+                }
+            }
+            viewModelScope.launch {
                 prefs.screenshotPasteEnabled.collect { enabled ->
                     screenshotPasteEnabled = enabled
                     if (enabled) checkForNewScreenshot()
@@ -370,6 +385,14 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
 
     fun setSensitiveField(sensitive: Boolean) {
         _uiState.update { it.copy(isSensitiveField = sensitive) }
+    }
+
+    fun setAiUndoText(text: String?) {
+        _uiState.update { it.copy(lastAiUndoText = text) }
+    }
+
+    fun toggleLiveTranslate() {
+        _uiState.update { it.copy(liveTranslateEnabled = !it.liveTranslateEnabled) }
     }
 
     fun characterTyped() {

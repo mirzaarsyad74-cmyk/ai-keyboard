@@ -19,6 +19,20 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.Locale
 
+enum class KeypadStyle(val label: String) {
+    ROUNDED("Rounded"),
+    PILL("Pill"),
+    SHARP("Sharp"),
+    FLAT("Flat")
+}
+
+enum class KeypadSoundStyle(val label: String) {
+    OFF("Off"),
+    SYSTEM("System"),
+    MECHANICAL("Mechanical"),
+    POP("Soft Pop")
+}
+
 enum class AiProvider {
     GEMINI_DIRECT,
     OPENROUTER
@@ -137,6 +151,41 @@ class KeyboardPreferences(private val context: Context) {
     val oneHandedMode: Flow<OneHandedMode> = dataStore.data.map { preferences ->
         val raw = preferences[KEY_ONE_HANDED_MODE] ?: OneHandedMode.OFF.name
         runCatching { OneHandedMode.valueOf(raw) }.getOrDefault(OneHandedMode.OFF)
+    }
+
+    val keypadStyle: Flow<KeypadStyle> = dataStore.data.map { prefs ->
+        val raw = prefs[KEY_KEYPAD_STYLE] ?: KeypadStyle.ROUNDED.name
+        runCatching { KeypadStyle.valueOf(raw) }.getOrDefault(KeypadStyle.ROUNDED)
+    }
+
+    suspend fun setKeypadStyle(style: KeypadStyle) {
+        dataStore.edit { it[KEY_KEYPAD_STYLE] = style.name }
+    }
+
+    val keypadSoundStyle: Flow<KeypadSoundStyle> = dataStore.data.map { prefs ->
+        val raw = prefs[KEY_KEYPAD_SOUND_STYLE] ?: KeypadSoundStyle.SYSTEM.name
+        runCatching { KeypadSoundStyle.valueOf(raw) }.getOrDefault(KeypadSoundStyle.SYSTEM)
+    }
+
+    suspend fun setKeypadSoundStyle(style: KeypadSoundStyle) {
+        dataStore.edit { it[KEY_KEYPAD_SOUND_STYLE] = style.name }
+    }
+
+    val personalSnippets: Flow<Map<String, String>> = dataStore.data.map { prefs ->
+        val raw = prefs[KEY_PERSONAL_SNIPPETS] ?: return@map emptyMap()
+        runCatching {
+            customLangJson.decodeFromString<Map<String, String>>(raw)
+        }.getOrDefault(emptyMap())
+    }
+
+    suspend fun setPersonalSnippets(snippets: Map<String, String>) {
+        val clean = snippets.entries
+            .mapNotNull { (k, v) ->
+                val tk = k.trim()
+                val tv = v.trim()
+                if (tk.isNotEmpty() && tv.isNotEmpty()) tk to tv else null
+            }.toMap()
+        dataStore.edit { it[KEY_PERSONAL_SNIPPETS] = customLangJson.encodeToString(clean) }
     }
 
     suspend fun setSuggestionsEnabled(enabled: Boolean) { dataStore.edit { it[KEY_SUGGESTIONS] = enabled } }
@@ -396,6 +445,9 @@ class KeyboardPreferences(private val context: Context) {
         private val KEY_SECONDARY_LANGUAGE = stringPreferencesKey("secondary_language_code")
         private val KEY_ENABLED_LANGUAGES = stringSetPreferencesKey("enabled_language_codes")
         private val KEY_CUSTOM_LANGUAGES = stringPreferencesKey("custom_languages_json")
+        private val KEY_PERSONAL_SNIPPETS = stringPreferencesKey("personal_snippets_json")
+        private val KEY_KEYPAD_STYLE = stringPreferencesKey("keypad_style")
+        private val KEY_KEYPAD_SOUND_STYLE = stringPreferencesKey("keypad_sound_style")
         private val KEY_BILINGUAL_SUGGESTIONS = booleanPreferencesKey("bilingual_suggestions_enabled")
 
         private val customLangJson = Json { ignoreUnknownKeys = true }

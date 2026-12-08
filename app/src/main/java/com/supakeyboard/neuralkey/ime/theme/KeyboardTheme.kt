@@ -440,6 +440,98 @@ object KeyboardThemes {
         isDark = false
     )
 
+    val SAKURA_BLOSSOM = KeyboardTheme(
+        id = "SAKURA_BLOSSOM",
+        name = "Sakura Blossom",
+        description = "Soft cherry blossom pink daylight keys with rose accents",
+        emoji = "🌸",
+        backgroundBrush = Brush.verticalGradient(
+            colors = listOf(Color(0xFFFDF2F8), Color(0xFFFCE7F3))
+        ),
+        surfaceColor = Color(0xFFFCE7F3),
+        keyBgColor = Color(0xFFFFFFFF),
+        keyFunctionalBgColor = Color(0xFFFBCFE8),
+        keyPressedBgColor = Color(0xFFF9A8D4),
+        keyTextColor = Color(0xFF4A1525),
+        keySecondaryTextColor = Color(0xFF9D4E6C),
+        keyFunctionalTextColor = Color(0xFF831843),
+        accentPrimary = Color(0xFFEC4899),
+        accentSecondary = Color(0xFFF43F5E),
+        commandBarBg = Color(0xFFFDF2F8),
+        previewCardBg = Color(0xFFFFFFFF),
+        isDark = false,
+        keyBorderColor = Color(0x1AEC4899)
+    )
+
+    val RETRO_SYNTHWAVE = KeyboardTheme(
+        id = "RETRO_SYNTHWAVE",
+        name = "Retro Synthwave",
+        description = "80s outrun violet & electric magenta neon",
+        emoji = "🌆",
+        backgroundBrush = Brush.verticalGradient(
+            colors = listOf(Color(0xFF1A0B2E), Color(0xFF2D114D))
+        ),
+        surfaceColor = Color(0xFF1A0B2E),
+        keyBgColor = Color(0xFF2B144A),
+        keyFunctionalBgColor = Color(0xFF3E1C6B),
+        keyPressedBgColor = Color(0xFF5B21B6),
+        keyTextColor = Color(0xFFFDF4FF),
+        keySecondaryTextColor = Color(0xFFE879F9),
+        keyFunctionalTextColor = Color(0xFF22D3EE),
+        accentPrimary = Color(0xFFF43F5E),
+        accentSecondary = Color(0xFF22D3EE),
+        commandBarBg = Color(0xFF150826),
+        previewCardBg = Color(0xFF240F40),
+        isDark = true,
+        keyBorderColor = Color(0x33E879F9)
+    )
+
+    val FOREST_MOSS = KeyboardTheme(
+        id = "FOREST_MOSS",
+        name = "Forest Moss",
+        description = "Deep woodland pine with warm amber highlights",
+        emoji = "🌲",
+        backgroundBrush = Brush.verticalGradient(
+            colors = listOf(Color(0xFF0B1914), Color(0xFF11241D))
+        ),
+        surfaceColor = Color(0xFF0E1F19),
+        keyBgColor = Color(0xFF183329),
+        keyFunctionalBgColor = Color(0xFF122820),
+        keyPressedBgColor = Color(0xFF254D3E),
+        keyTextColor = Color(0xFFECFDF5),
+        keySecondaryTextColor = Color(0xFF6EE7B7),
+        keyFunctionalTextColor = Color(0xFFA7F3D0),
+        accentPrimary = Color(0xFFF59E0B),
+        accentSecondary = Color(0xFF10B981),
+        commandBarBg = Color(0xFF091410),
+        previewCardBg = Color(0xFF132921),
+        isDark = true,
+        keyBorderColor = Color(0x226EE7B7)
+    )
+
+    val GOLD_LUXURY = KeyboardTheme(
+        id = "GOLD_LUXURY",
+        name = "Obsidian Gold",
+        description = "Matte obsidian keys with champagne gold accents",
+        emoji = "✨",
+        backgroundBrush = Brush.verticalGradient(
+            colors = listOf(Color(0xFF0A0A0A), Color(0xFF14120F))
+        ),
+        surfaceColor = Color(0xFF0F0F0F),
+        keyBgColor = Color(0xFF1C1A17),
+        keyFunctionalBgColor = Color(0xFF141311),
+        keyPressedBgColor = Color(0xFF2E2922),
+        keyTextColor = Color(0xFFFAF6EE),
+        keySecondaryTextColor = Color(0xFFD4AF37),
+        keyFunctionalTextColor = Color(0xFFE5C158),
+        accentPrimary = Color(0xFFD4AF37),
+        accentSecondary = Color(0xFFF59E0B),
+        commandBarBg = Color(0xFF090909),
+        previewCardBg = Color(0xFF171512),
+        isDark = true,
+        keyBorderColor = Color(0x33D4AF37)
+    )
+
     val allThemes: List<KeyboardTheme> = listOf(
         SYSTEM_DYNAMIC,
         GBOARD_LIGHT,
@@ -459,7 +551,11 @@ object KeyboardThemes {
         CARBON_TITANIUM,
         ABYSSAL_BIOLUME,
         ROSE_QUARTZ,
-        CHALK_STUDIO
+        CHALK_STUDIO,
+        SAKURA_BLOSSOM,
+        RETRO_SYNTHWAVE,
+        FOREST_MOSS,
+        GOLD_LUXURY
     )
 
     fun getTheme(id: String): KeyboardTheme {
